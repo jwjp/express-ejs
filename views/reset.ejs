@@ -1,0 +1,21 @@
+<%- include('partials/header') %>
+
+<h1>Choose a new password</h1>
+
+<% if (!token) { %>
+    <p class="flash" role="alert">Reset link is invalid or expired.</p>
+    <p><a href="/forgot">Request a new link</a></p>
+<% } else { %>
+<form method="post" action="/auth/reset">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <label for="password">New password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" required>
+    <label for="confirmPassword">Confirm password</label>
+    <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+    <button type="submit">Update password</button>
+</form>
+<p>Use at least 8 characters with a letter, a number, and a special character.</p>
+<% } %>
+
+<%- include('partials/footer') %>

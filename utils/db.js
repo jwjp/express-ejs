@@ -78,4 +78,12 @@ const transaction = async (callback) => {
   }
 };
 
-export { db, transaction }
+const closePool = async () => {
+  if (!pool) {
+    return;
+  }
+  await pool.end();
+  pool = null;
+};
+
+export { closePool, db, transaction }

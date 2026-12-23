@@ -7,6 +7,7 @@ import Post from '#models/post';
 import { permission } from '#utils/authorizer';
 import { sameId } from '#utils/ids';
 import { logger } from '#utils/logger';
+import { wantsJson } from '#utils/negotiate';
 
 const router = express.Router();
 
@@ -37,7 +38,7 @@ router.get('/', async (req, res, next) => {
       Post.getPostCount()
     ]);
 
-    res.success('Posts retrieved successfully', {
+    const payload = {
       posts,
       pagination: {
         total,
@@ -45,7 +46,13 @@ router.get('/', async (req, res, next) => {
         limit,
         totalPages: Math.ceil(total / limit)
       }
-    });
+    };
+
+    if (!wantsJson(req)) {
+      return res.render('posts/index', { title: 'Posts', ...payload });
+    }
+
+    res.success('Posts retrieved successfully', payload);
   } catch (error) {
     logger.error('Error retrieving posts:', error);
     next(error);
@@ -87,6 +94,51 @@ router.get('/user/:userId', async (req, res, next) => {
 });
 
 /**
+ * GET /posts/new - New post form
+ */
+router.get('/new', (req, res) => {
+  if (!req.user) {
+    if (wantsJson(req)) {
+      return res.error('Unauthorized', 401);
+    }
+    return res.redirect('/login?error=unauthorized');
+  }
+  return res.render('posts/form', { title: 'New post', post: null });
+});
+
+/**
+ * GET /posts/:id/edit - Edit form
+ */
+router.get('/:id/edit', async (req, res, next) => {
+  try {
+    const postId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(postId) || postId < 1) {
+      return res.error('Invalid post ID', 400);
+    }
+    if (!req.user) {
+      return res.redirect('/login?error=unauthorized');
+    }
+
+    const post = await Post.findPostById(postId);
+    if (!post) {
+      return res.error('Post not found', 404);
+    }
+    if (req.user.role !== 'admin' && !sameId(post.user_id, req.user.id)) {
+      return res.status(403).render('error', {
+        title: 'Forbidden',
+        message: 'Forbidden: You do not have permission to update this post',
+        error: { status: 403 }
+      });
+    }
+
+    return res.render('posts/form', { title: 'Edit post', post });
+  } catch (error) {
+    logger.error('Error loading post form:', error);
+    next(error);
+  }
+});
+
+/**
  * GET /posts/:id - Get post by ID
  */
 router.get('/:id', async (req, res, next) => {
@@ -100,6 +152,14 @@ router.get('/:id', async (req, res, next) => {
 
     if (!post) {
       return res.error('Post not found', 404);
+    }
+
+    if (!wantsJson(req)) {
+      return res.render('posts/show', {
+        title: post.title,
+        post,
+        canEdit: Boolean(req.user) && (req.user.role === 'admin' || sameId(post.user_id, req.user.id))
+      });
     }
 
     res.success('Post retrieved successfully', post);
@@ -129,6 +189,10 @@ router.post('/', permission('create:posts'), validate(postValidation), async (re
     });
 
     const newPost = await Post.findPostById(postId);
+
+    if (!wantsJson(req)) {
+      return res.redirect(`/posts/${postId}`);
+    }
 
     res.success('Post created successfully', newPost);
   } catch (error) {
@@ -167,7 +231,37 @@ router.put('/:id', permission('update:posts'), validate(postValidation), async (
     // Update post
     const updatedPost = await Post.updatePost(postId, { title, content });
 
+    if (!wantsJson(req)) {
+      return res.redirect(`/posts/${postId}`);
+    }
+
     res.success('Post updated successfully', updatedPost);
+  } catch (error) {
+    logger.error('Error updating post:', error);
+    next(error);
+  }
+});
+
+router.post('/:id/update', permission('update:posts'), validate(postValidation), async (req, res, next) => {
+  try {
+    const postId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(postId) || postId < 1) {
+      return res.error('Invalid post ID', 400);
+    }
+    if (!req.user) {
+      return res.error('Unauthorized', 401);
+    }
+
+    const post = await Post.findPostById(postId);
+    if (!post) {
+      return res.error('Post not found', 404);
+    }
+    if (req.user.role !== 'admin' && !sameId(post.user_id, req.user.id)) {
+      return res.error('Forbidden: You do not have permission to update this post', 403);
+    }
+
+    await Post.updatePost(postId, { title: req.body.title, content: req.body.content });
+    return res.redirect(`/posts/${postId}`);
   } catch (error) {
     logger.error('Error updating post:', error);
     next(error);
@@ -202,7 +296,37 @@ router.delete('/:id', permission('delete:posts'), async (req, res, next) => {
     // Delete post
     await Post.deletePost(postId);
 
+    if (!wantsJson(req)) {
+      return res.redirect('/posts');
+    }
+
     res.success('Post deleted successfully');
+  } catch (error) {
+    logger.error('Error deleting post:', error);
+    next(error);
+  }
+});
+
+router.post('/:id/delete', permission('delete:posts'), async (req, res, next) => {
+  try {
+    const postId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(postId) || postId < 1) {
+      return res.error('Invalid post ID', 400);
+    }
+    if (!req.user) {
+      return res.error('Unauthorized', 401);
+    }
+
+    const post = await Post.findPostById(postId);
+    if (!post) {
+      return res.error('Post not found', 404);
+    }
+    if (req.user.role !== 'admin' && !sameId(post.user_id, req.user.id)) {
+      return res.error('Forbidden: You do not have permission to delete this post', 403);
+    }
+
+    await Post.deletePost(postId);
+    return res.redirect('/posts');
   } catch (error) {
     logger.error('Error deleting post:', error);
     next(error);

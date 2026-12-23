@@ -1,7 +1,7 @@
 // middleware/gatekeeper.js
 
 import { logger } from '#utils/logger';
-import { authBypassEnabled, parseList } from '#utils/env';
+import { authBypassEnabled, parseList, registrationOpen } from '#utils/env';
 import { wantsJson } from '#utils/negotiate';
 
 /**
@@ -20,7 +20,11 @@ const gatekeeper = (req, res, next) => {
     '/auth/login',
     '/auth/logout',
     '/auth/register',
+    '/auth/forgot',
+    '/auth/reset',
     '/auth/csrf',
+    '/forgot',
+    '/reset',
     '/stylesheets/',
     '/fonts/',
     '/images/',
@@ -31,7 +35,11 @@ const gatekeeper = (req, res, next) => {
   const urlWithoutQuery = req.path.split('?')[0];
 
   // already login
-  if ((urlWithoutQuery === '/login' || urlWithoutQuery === '/register') && req.isAuthenticated()) {
+  if (urlWithoutQuery === '/login' && req.isAuthenticated()) {
+    return res.redirect('/');
+  }
+
+  if (urlWithoutQuery === '/register' && req.isAuthenticated() && (registrationOpen() || req.user?.role !== 'admin')) {
     return res.redirect('/');
   }
 

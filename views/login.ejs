@@ -5,6 +5,9 @@
 <% if (registered) { %>
     <p class="notice">Account created. Log in to continue.</p>
 <% } %>
+<% if (reset) { %>
+    <p class="notice">Password updated. Log in with the new password.</p>
+<% } %>
 <% if (errorMessage) { %>
     <p class="flash" role="alert"><%= errorMessage %></p>
 <% } %>
@@ -21,6 +24,7 @@
     </label>
     <button type="submit">Log in</button>
 </form>
+<p><a href="/forgot">Forgot your password?</a></p>
 <p><a href="/register">Create an account</a></p>
 
 <%- include('partials/footer') %>

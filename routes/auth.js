@@ -8,6 +8,9 @@ import User from '#models/user';
 import { logger } from '#utils/logger';
 import safeLocalPath from '#utils/safeRedirect';
 import { wantsJson } from '#utils/negotiate';
+import { registrationAllowed } from '#utils/env';
+import { sendPasswordReset } from '#utils/mail';
+import { consumeResetToken, createResetToken } from '#models/passwordReset';
 
 const router = express.Router();
 
@@ -127,6 +130,14 @@ router.post('/login', validate(loginValidation), (req, res, next) => {
  */
 router.post('/register', validate([...registerValidation, ...confirmPasswordValidation]), async (req, res, next) => {
   try {
+    if (!registrationAllowed(req.user)) {
+      if (!wantsJson(req)) {
+        req.session.flash = { message: 'Registration is closed.' };
+        return res.redirect('/register');
+      }
+      return res.error('Registration is closed', 403);
+    }
+
     const { name, email, password } = req.body;
 
     // Check if email already exists
@@ -163,6 +174,82 @@ router.post('/register', validate([...registerValidation, ...confirmPasswordVali
     }
 
     logger.error('Error registering user:', error);
+    next(error);
+  }
+});
+
+const forgotValidation = [
+  body('email')
+    .isEmail()
+    .withMessage('Please enter a valid email address')
+    .normalizeEmail()
+    .trim()
+];
+
+const resetValidation = [
+  body('token')
+    .trim()
+    .notEmpty()
+    .withMessage('Reset link is invalid or expired'),
+  body('password')
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters long')
+    .matches(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[@$!%*#?&])[A-Za-z\d@$!%*#?&]+$/)
+    .withMessage('Password must contain letters, numbers, and special characters'),
+  ...confirmPasswordValidation
+];
+
+const appBaseUrl = (req) => {
+  if (process.env.APP_BASE_URL) {
+    return String(process.env.APP_BASE_URL).replace(/\/$/, '');
+  }
+  return `${req.protocol}://${req.get('host')}`;
+};
+
+/**
+ * POST /auth/forgot - Send a password reset link. The response does not reveal whether the email exists.
+ */
+router.post('/forgot', validate(forgotValidation), async (req, res, next) => {
+  try {
+    const email = req.body.email;
+    const user = await User.findUserByEmail(email);
+    if (user) {
+      const token = await createResetToken(user.id);
+      await sendPasswordReset({
+        to: user.email,
+        resetUrl: `${appBaseUrl(req)}/reset?token=${token}`
+      });
+    }
+
+    if (!wantsJson(req)) {
+      return res.redirect('/forgot?sent=1');
+    }
+    return res.success('If that email is registered, a reset link is on its way.');
+  } catch (error) {
+    logger.error('Error creating password reset:', error);
+    next(error);
+  }
+});
+
+/**
+ * POST /auth/reset - Set a new password from a reset link
+ */
+router.post('/reset', validate(resetValidation), async (req, res, next) => {
+  try {
+    await consumeResetToken(req.body.token, req.body.password);
+    if (!wantsJson(req)) {
+      return res.redirect('/login?reset=1');
+    }
+    return res.success('Password updated');
+  } catch (error) {
+    if (error.status === 400) {
+      if (!wantsJson(req)) {
+        req.session.flash = { message: error.message };
+        return res.redirect('/reset');
+      }
+      return res.error(error.message, 400);
+    }
+    logger.error('Error resetting password:', error);
     next(error);
   }
 });

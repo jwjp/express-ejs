@@ -34,6 +34,10 @@ const validateCoreEnv = () => {
   if (!process.env.SESSION_SECRET) {
     logger.warn('SESSION_SECRET is not set. Using an insecure development-only fallback.');
   }
+
+  if (process.env.NODE_ENV === 'production' && process.env.SESSION_STORE !== 'mysql') {
+    logger.warn('Production is using the file session store. Set SESSION_STORE=mysql so cluster workers share sessions.');
+  }
 };
 
 const getSessionSecret = () => {
@@ -48,10 +52,16 @@ const authBypassEnabled = () => {
   return toBoolean(process.env.AUTH_BYPASS, false);
 };
 
+const registrationOpen = () => toBoolean(process.env.ALLOW_REGISTRATION, true);
+
+const registrationAllowed = (user) => registrationOpen() || user?.role === 'admin';
+
 export {
   authBypassEnabled,
   getSessionSecret,
   parseList,
+  registrationAllowed,
+  registrationOpen,
   requiredInProduction,
   toBoolean,
   validateCoreEnv

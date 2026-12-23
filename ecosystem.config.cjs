@@ -50,7 +50,9 @@ module.exports = {
         NODE_ENV: "production",
         NODE_NO_WARNINGS: "1",
         PORT: 3009,
-        HOST: "0.0.0.0"
+        HOST: "0.0.0.0",
+        SESSION_STORE: "mysql",
+        ALLOW_REGISTRATION: "false"
       },
       wait_ready: true,
       kill_timeout: 5000,
