@@ -15,3 +15,36 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: express_ejs_test
+          MYSQL_DATABASE: express_ejs
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pexpress_ejs_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:mysql
+        env:
+          RUN_MYSQL_TESTS: "1"
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: express_ejs_test
+          DB_DATABASE: express_ejs
+          SESSION_STORE: mysql
+          SESSION_SECRET: ci-session-secret

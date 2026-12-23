@@ -52,7 +52,8 @@ module.exports = {
         PORT: 3009,
         HOST: "0.0.0.0",
         SESSION_STORE: "mysql",
-        ALLOW_REGISTRATION: "false"
+        ALLOW_REGISTRATION: "false",
+        TRUST_PROXY: "true"
       },
       wait_ready: true,
       kill_timeout: 5000,

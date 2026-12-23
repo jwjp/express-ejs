@@ -12,6 +12,7 @@
   "scripts": {
     "start": "node ./bin/www",
     "test": "node --test test/*.test.js",
+    "test:mysql": "node --test test/mysql.integration.test.js",
     "seed:admin": "node ./scripts/seed-admin.js"
   },
   "dependencies": {
