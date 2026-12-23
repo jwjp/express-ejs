@@ -1,0 +1,40 @@
+<%- include('../partials/header') %>
+
+<h1>Users</h1>
+
+<% if (!users.length) { %>
+    <p>No users yet.</p>
+<% } else { %>
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+            </tr>
+        </thead>
+        <tbody>
+            <% users.forEach(function (person) { %>
+                <tr>
+                    <td><a href="/users/<%= person.id %>"><%= person.name %></a></td>
+                    <td><%= person.email %></td>
+                    <td><%= person.role %></td>
+                </tr>
+            <% }) %>
+        </tbody>
+    </table>
+<% } %>
+
+<% if (pagination.totalPages > 1) { %>
+    <p>
+        <% if (pagination.page > 1) { %>
+            <a href="/users?page=<%= pagination.page - 1 %>">Previous</a>
+        <% } %>
+        Page <%= pagination.page %> of <%= pagination.totalPages %>
+        <% if (pagination.page < pagination.totalPages) { %>
+            <a href="/users?page=<%= pagination.page + 1 %>">Next</a>
+        <% } %>
+    </p>
+<% } %>
+
+<%- include('../partials/footer') %>

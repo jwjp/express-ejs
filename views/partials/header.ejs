@@ -22,6 +22,12 @@
         <ul>
             <li><a href="/">Home</a></li>
             <% if (user) { %>
+                <li><a href="/posts">Posts</a></li>
+                <% if (user.role === 'admin') { %>
+                    <li><a href="/users">Users</a></li>
+                <% } %>
+            <% } %>
+            <% if (user) { %>
                 <li><%= user.name %></li>
                 <li>
                     <form class="inline" method="post" action="/auth/logout">

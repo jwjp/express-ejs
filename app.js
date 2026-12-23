@@ -3,7 +3,8 @@ import express from 'express';
 import path from 'path';
 import cookieParser from 'cookie-parser';
 import session from 'express-session';
-import sessionFileStore from 'session-file-store';
+import { createSessionStore } from '#utils/sessionStore';
+import { ensureSchema } from '#utils/schema';
 import configurePassport from '#middleware/passport';
 import gatekeeper from '#middleware/gatekeeper';
 import helmet from 'helmet';
@@ -21,10 +22,13 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const app = express();
-const FileStore = sessionFileStore(session);
 const isProduction = process.env.NODE_ENV === 'production';
 
 validateCoreEnv();
+
+if (process.env.SESSION_STORE === 'mysql') {
+  await ensureSchema();
+}
 
 // 0. view engine setup
 app.set('views', path.join(import.meta.dirname, 'views'));
@@ -73,11 +77,7 @@ app.use(cookieParser());
 
 // 4. Session
 app.use(session({
-  store: new FileStore({
-    path: process.env.SESSION_PATH || './sessions',
-    retries: 0,
-    ttl: 12 * 60 * 60, // 12 hours
-  }),
+  store: createSessionStore(session),
   secret: getSessionSecret(),
   resave: false,
   saveUninitialized: false,
@@ -128,7 +128,6 @@ app.use(express.static(path.join(import.meta.dirname, 'public'), { extensions: [
 await routerLoader(path.join(import.meta.dirname, 'routes'))(app);
 
 // TODO: terminate TLS at nginx and set TRUST_PROXY=true.
-//       Move sessions off the local disk before running more than one host.
 //       Add a cache and an ORM when the query surface needs them.
 
 // 12. 404 Error

@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 process.env.SESSION_SECRET = 'test-session-secret';
 process.env.AUTH_BYPASS = 'false';
 process.env.SESSION_PATH = path.join(os.tmpdir(), 'express-ejs-test-sessions');
-process.env.PUBLIC_PATHS = '/,/login,/register,/auth/login,/auth/logout,/auth/register,/auth/csrf,/stylesheets/,/fonts/,/images/,/javascripts/';
+process.env.PUBLIC_PATHS = '/,/login,/register,/forgot,/reset,/auth/login,/auth/logout,/auth/register,/auth/forgot,/auth/reset,/auth/csrf,/stylesheets/,/fonts/,/images/,/javascripts/';
 
 const { default: app } = await import('../app.js');
 
@@ -84,6 +84,16 @@ const send = async (urlPath, { method = 'GET', accept, jar, body, token } = {}) 
   }
   return { status: response.status, headers: response.headers, text, json };
 };
+
+test('password reset pages render without revealing accounts', async () => {
+  const forgot = await send('/forgot', { accept: browserAccept });
+  assert.equal(forgot.status, 200);
+  assert.match(forgot.text, /action="\/auth\/forgot"/);
+
+  const reset = await send('/reset', { accept: browserAccept });
+  assert.equal(reset.status, 200);
+  assert.match(reset.text, /Reset link is invalid or expired/);
+});
 
 test('home and login pages render for browsers', async () => {
   const home = await send('/', { accept: browserAccept });

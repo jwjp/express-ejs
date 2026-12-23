@@ -5,27 +5,12 @@ import passportLocal from 'passport-local';
 const LocalStrategy = passportLocal.Strategy;
 import User from '#models/user';
 import { logger } from '#utils/logger';
-
-// Map to store login attempts
-const loginAttempts = new Map();
-
-// Cleanup expired login attempts
-const cleanupExpiredAttempts = (windowMs) => {
-  const now = Date.now();
-  for (const [key, data] of loginAttempts.entries()) {
-    if (now - data.lastAttempt > windowMs) {
-      loginAttempts.delete(key);
-    }
-  }
-};
+import { getLoginTracker } from '#utils/loginAttempts';
 
 /**
  * Configure local strategy for use by Passport
  */
-const configureLocalStrategy = ({
-    maxAttempts = 5,
-    windowMs = 30 * 1000,
-} = {}) => {
+const configureLocalStrategy = () => {
   return new LocalStrategy(
     {
       usernameField: 'email',
@@ -41,27 +26,14 @@ const configureLocalStrategy = ({
           req.socket.remoteAddress;
 
         const attemptsKey = `${ip}-${String(email).toLowerCase()}`;
+        const outcome = await getLoginTracker().hit(attemptsKey);
 
-        // Clean up expired login attempts
-        cleanupExpiredAttempts(windowMs);
-
-        const attempts = loginAttempts.get(attemptsKey) || {count: 0, lastAttempt: 0};
-        const now = Date.now();
-
-        if (now - attempts.lastAttempt > windowMs) {
-          attempts.count = 0;
-        }
-
-        if (attempts.count >= maxAttempts) {
+        if (outcome.limited) {
           const err = new Error('Too many login attempts. Please try again later.');
           err.status = 429;
-          err.remainingTime = Math.ceil((attempts.lastAttempt + windowMs - now) / 1000);
+          err.remainingTime = outcome.remainingTime;
           return done(err);
         }
-
-        attempts.count += 1;
-        attempts.lastAttempt = now;
-        loginAttempts.set(attemptsKey, attempts);
 
         // Find user by email
         const user = await User.findUserByEmail(email);
@@ -70,7 +42,7 @@ const configureLocalStrategy = ({
         if (!user) {
           const err = new Error('Incorrect email or password');
           err.status = 401;
-          err.remainingAttempts = maxAttempts - attempts.count;
+          err.remainingAttempts = outcome.remainingAttempts;
           return done(err);
         }
 
@@ -81,11 +53,11 @@ const configureLocalStrategy = ({
         if (!isValid) {
           const err = new Error('Incorrect email or password');
           err.status = 401;
-          err.remainingAttempts = maxAttempts - attempts.count;
+          err.remainingAttempts = outcome.remainingAttempts;
           return done(err);
         }
 
-        loginAttempts.delete(attemptsKey);
+        await getLoginTracker().clear(attemptsKey);
 
         // Update last login time
         await User.updateUserLastLogin(user.id);

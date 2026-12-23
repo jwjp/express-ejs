@@ -1,0 +1,17 @@
+<%- include('partials/header') %>
+
+<h1>Reset password</h1>
+
+<% if (sent) { %>
+    <p class="notice">If that email is registered, a reset link is on its way.</p>
+<% } %>
+
+<form method="post" action="/auth/forgot">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" required>
+    <button type="submit">Send reset link</button>
+</form>
+<p><a href="/login">Back to log in</a></p>
+
+<%- include('partials/footer') %>

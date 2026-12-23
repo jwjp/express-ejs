@@ -2,6 +2,7 @@
 
 import express from 'express';
 import { wantsJson } from '#utils/negotiate';
+import { registrationAllowed, registrationOpen } from '#utils/env';
 
 const router = express.Router();
 
@@ -47,13 +48,15 @@ router.get('/login', (req, res) => {
   return res.render('login', {
     title: 'Log in',
     registered: req.query.registered === '1',
+    reset: req.query.reset === '1',
     errorMessage: loginErrorMessage(req.query)
   });
 });
 
 /* GET '/register' */
 router.get('/register', (req, res) => {
-  if (req.isAuthenticated()) {
+  const signedInUser = req.isAuthenticated() && (registrationOpen() || req.user?.role !== 'admin');
+  if (signedInUser) {
     if (wantsJson(req)) {
       return res.error('You are already logged in', 400);
     }
@@ -62,10 +65,41 @@ router.get('/register', (req, res) => {
 
   res.set('Cache-Control', 'no-store');
   if (wantsJson(req)) {
-    return res.success('Register page', { csrfToken: res.locals.csrfToken });
+    return res.success('Register page', {
+      csrfToken: res.locals.csrfToken,
+      closed: !registrationAllowed(req.user)
+    });
   }
 
-  return res.render('register', { title: 'Register' });
+  return res.render('register', {
+    title: 'Register',
+    closed: !registrationAllowed(req.user)
+  });
+});
+
+/* GET '/forgot' */
+router.get('/forgot', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (wantsJson(req)) {
+    return res.success('Password reset', { csrfToken: res.locals.csrfToken });
+  }
+  return res.render('forgot', {
+    title: 'Reset password',
+    sent: req.query.sent === '1'
+  });
+});
+
+/* GET '/reset' */
+router.get('/reset', (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  res.set('Cache-Control', 'no-store');
+  if (wantsJson(req)) {
+    return res.success('Choose a new password', { csrfToken: res.locals.csrfToken });
+  }
+  return res.render('reset', {
+    title: 'Choose a new password',
+    token
+  });
 });
 
 export default router;

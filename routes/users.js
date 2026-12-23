@@ -5,6 +5,7 @@ import User from '#models/user';
 import { normalizePermissions, role, permission } from '#utils/authorizer';
 import { sameId } from '#utils/ids';
 import { logger } from '#utils/logger';
+import { wantsJson } from '#utils/negotiate';
 
 const router = express.Router();
 
@@ -22,7 +23,7 @@ router.get('/', role('admin'), permission('read:users'), async (req, res, next) 
       User.getUserCount()
     ]);
 
-    res.success('Users retrieved successfully', {
+    const payload = {
       users,
       pagination: {
         total,
@@ -30,7 +31,13 @@ router.get('/', role('admin'), permission('read:users'), async (req, res, next) 
         limit,
         totalPages: Math.ceil(total / limit)
       }
-    });
+    };
+
+    if (!wantsJson(req)) {
+      return res.render('users/index', { title: 'Users', ...payload });
+    }
+
+    res.success('Users retrieved successfully', payload);
   } catch (error) {
     logger.error('Error retrieving users:', error);
     next(error);
@@ -63,6 +70,10 @@ router.get('/:id', async (req, res, next) => {
 
     if (!user) {
       return res.error('User not found', 404);
+    }
+
+    if (!wantsJson(req)) {
+      return res.render('users/show', { title: user.name, profile: user });
     }
 
     res.success('User retrieved successfully', user);

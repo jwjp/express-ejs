@@ -1,0 +1,31 @@
+<%- include('../partials/header') %>
+
+<h1>Posts</h1>
+<p><a href="/posts/new">New post</a></p>
+
+<% if (!posts.length) { %>
+    <p>No posts yet.</p>
+<% } else { %>
+    <ul class="posts">
+        <% posts.forEach(function (post) { %>
+            <li>
+                <a href="/posts/<%= post.id %>"><%= post.title %></a>
+                <span>by <%= post.author_name %></span>
+            </li>
+        <% }) %>
+    </ul>
+<% } %>
+
+<% if (pagination.totalPages > 1) { %>
+    <p>
+        <% if (pagination.page > 1) { %>
+            <a href="/posts?page=<%= pagination.page - 1 %>">Previous</a>
+        <% } %>
+        Page <%= pagination.page %> of <%= pagination.totalPages %>
+        <% if (pagination.page < pagination.totalPages) { %>
+            <a href="/posts?page=<%= pagination.page + 1 %>">Next</a>
+        <% } %>
+    </p>
+<% } %>
+
+<%- include('../partials/footer') %>

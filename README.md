@@ -18,14 +18,17 @@ A robust Express.js 5 + EJS 3 boilerplate with secure defaults, structured middl
 - Helmet security headers
 - CORS enabled
 - Rate limiting + Slowdown (express-rate-limit, express-slow-down)
-- Session management via express-session + session-file-store
+- Session management via express-session. The default store is session-file-store. `SESSION_STORE=mysql` shares sessions and login limits across PM2 workers
 - Session CSRF token on every unsafe request (`_csrf` field or `x-csrf-token` header)
 - Cookie `Secure` follows the request protocol. Set `TRUST_PROXY=true` behind a TLS proxy
 - Compression (gzip)
 
 ### Authentication & Access Control
-- Passport.js (Local strategy) with login-attempt throttling
-- Login, register, and logout pages
+- Passport.js (Local strategy) with login-attempt throttling. The MySQL session store locks that counter across workers
+- Login, register, logout, and password-reset pages
+- HTML pages for posts and users. JSON clients keep the existing API
+- `ALLOW_REGISTRATION=false` closes public signup. A logged-in admin can still register someone, and `npm run seed:admin` creates the first admin
+- Password reset emails go out through SMTP. Without `SMTP_HOST`, development logs the link and production does not return it
 - Gatekeeper middleware restricts non-public routes unless the request is authenticated
 - `AUTH_BYPASS=true` skips that check on a trusted machine. Production ignores the flag
 
@@ -47,6 +50,8 @@ express-ejs/
 │   ├── responseHandler.js     # res.success / res.error helpers
 │   └── routerLoader.js        # Dynamic router auto-mounting
 ├── models/                    # Database models
+├── scripts/
+│   └── seed-admin.js          # Creates the first admin user
 ├── public/                    # Static files served by Express
 │   └── uploads/               # Uploaded files (local storage)
 ├── routes/                    # Route modules (auto-loaded)
@@ -58,21 +63,26 @@ express-ejs/
 │   ├── env.js                 # Environment parsing and production checks
 │   ├── ids.js                 # Id comparison across MySQL types
 │   ├── logger.js              # Winston logger factory
+│   ├── loginAttempts.js       # Shared login-attempt counter
+│   ├── mail.js                # Password-reset delivery
 │   ├── negotiate.js           # HTML vs JSON content negotiation
+│   ├── schema.js              # Applies sql/schema.sql
+│   ├── sessionStore.js        # File or MySQL session store
 │   ├── throttler.js           # Rate/slow-down combinator
 │   ├── uploader.js            # Multer local storage
 │   └── validator.js           # express-validator integration
 ├── sql/
-│   └── schema.sql             # users and posts tables
+│   └── schema.sql             # users, posts, sessions, login attempts, password resets
 ├── test/                      # node:test
-├── views/                     # EJS templates (home, login, register, error)
+├── .github/workflows/         # Runs npm test on push and pull request
+├── views/                     # EJS templates (home, login, register, posts, users, reset, error)
 ├── app.js                     # Main Express app (middleware pipeline)
 ├── package.json               # ESM + path aliases (imports)
 └── .env(.example)             # Environment configuration
 ```
 
 ## Prerequisites
-- Node.js >= 18.x
+- Node.js >= 20.11 (the app uses `import.meta.dirname`)
 - npm >= 9.x
 - PM2 (optional) for process management
 
@@ -119,13 +129,15 @@ Configure the following in your .env (see .env.example for a starting point):
 STORAGE_TYPE=local
 
 SESSION_SECRET=your_session_secret
+SESSION_STORE=file
 TRUST_PROXY=false
 AUTH_BYPASS=false
+ALLOW_REGISTRATION=true
 
 CORS_ORIGINS=*
 CORS_CREDENTIALS=false
 
-PUBLIC_PATHS=/,/login,/register,/auth/login,/auth/logout,/auth/register,/auth/csrf,/stylesheets/,/fonts/,/images/,/javascripts/
+PUBLIC_PATHS=/,/login,/register,/forgot,/reset,/auth/login,/auth/logout,/auth/register,/auth/forgot,/auth/reset,/auth/csrf,/stylesheets/,/fonts/,/images/,/javascripts/
 ALLOWED_IPS=*
 
 DB_HOST=localhost
@@ -136,7 +148,11 @@ DB_DATABASE=your_database
 QUERY_LOG_ENABLED=false
 ```
 
-Apply `sql/schema.sql` to an empty database before using the user and post routes. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
+Apply `sql/schema.sql` before using users, posts, password reset, or `SESSION_STORE=mysql`. That store and `npm run seed:admin` apply the file on startup. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
+
+The production PM2 app sets `SESSION_STORE=mysql` and `ALLOW_REGISTRATION=false`. Create the first admin with `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin`. The password follows the register rule: at least 8 characters, with a letter, a number, and one of `@$!%*#?&`.
+
+Set `SMTP_HOST` (and `APP_BASE_URL` when the public origin differs from the request host) before relying on password reset in production. GitHub Actions runs `npm test` on Ubuntu with Node 22. The test job does not start MySQL.
 
 ## File Upload Usage
 utils/uploader.js exports a default uploader object with presets (profile, product, sample, default). Each preset provides .single(field) and .array(field, maxCount) that return arrays of middleware (multer + storage writer).
@@ -179,7 +195,7 @@ Order of middleware (simplified):
 1. compression
 2. helmet, cors
 3. parsers (json, urlencoded, cookies)
-4. session (FileStore)
+4. session (file store, or MySQL when `SESSION_STORE=mysql`)
 5. passport initialization + session
 6. gatekeeper (protect routes in production)
 7. accessLogger (morgan → winston)
@@ -222,7 +238,8 @@ The main runtime dependencies (from package.json):
   "http-errors": "~1.6.3",
   "morgan": "^1.12.0",
   "multer": "^2.3.0",
-  "mysql2": "^3.24.4",
+  "mysql2": "^3.27.0",
+  "nodemailer": "^11.1.0",
   "passport": "^0.7.0",
   "passport-local": "^1.0.0",
   "session-file-store": "^1.5.0",

@@ -1,0 +1,14 @@
+<%- include('../partials/header') %>
+
+<h1><%= post ? 'Edit post' : 'New post' %></h1>
+
+<form method="post" action="<%= post ? '/posts/' + post.id + '/update' : '/posts' %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label for="title">Title</label>
+    <input id="title" name="title" type="text" required value="<%= post ? post.title : '' %>">
+    <label for="content">Content</label>
+    <textarea id="content" name="content" required><%= post ? post.content : '' %></textarea>
+    <button type="submit"><%= post ? 'Save' : 'Publish' %></button>
+</form>
+
+<%- include('../partials/footer') %>
