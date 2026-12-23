@@ -1,4 +1,5 @@
 // development mode
+// Authentication stays on. Set AUTH_BYPASS=true in .env on a trusted machine.
 // pm2 start ecosystem.config.cjs --only express-ejs/development
 
 // production mode

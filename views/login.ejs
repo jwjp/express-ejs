@@ -1,0 +1,26 @@
+<%- include('partials/header') %>
+
+<h1>Log in</h1>
+
+<% if (registered) { %>
+    <p class="notice">Account created. Log in to continue.</p>
+<% } %>
+<% if (errorMessage) { %>
+    <p class="flash" role="alert"><%= errorMessage %></p>
+<% } %>
+
+<form method="post" action="/auth/login">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <label class="check" for="rememberMe">
+        <input id="rememberMe" name="rememberMe" type="checkbox" value="true">
+        Remember this browser for 30 days
+    </label>
+    <button type="submit">Log in</button>
+</form>
+<p><a href="/register">Create an account</a></p>
+
+<%- include('partials/footer') %>

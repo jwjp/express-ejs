@@ -40,7 +40,16 @@ const getSessionSecret = () => {
   return process.env.SESSION_SECRET || 'development-session-secret-change-me';
 };
 
+// Opt-in only, and never in production. Replaces the old NODE_ENV=development bypass.
+const authBypassEnabled = () => {
+  if (process.env.NODE_ENV === 'production') {
+    return false;
+  }
+  return toBoolean(process.env.AUTH_BYPASS, false);
+};
+
 export {
+  authBypassEnabled,
   getSessionSecret,
   parseList,
   requiredInProduction,

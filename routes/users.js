@@ -3,6 +3,7 @@
 import express from 'express';
 import User from '#models/user';
 import { normalizePermissions, role, permission } from '#utils/authorizer';
+import { sameId } from '#utils/ids';
 import { logger } from '#utils/logger';
 
 const router = express.Router();
@@ -54,7 +55,7 @@ router.get('/:id', async (req, res, next) => {
     const canReadUsers = req.user.role === 'admin' || permissions.includes('read:users');
 
     // Only allow users to view their own profile unless they have elevated access.
-    if (!canReadUsers && req.user.id !== userId) {
+    if (!canReadUsers && !sameId(req.user.id, userId)) {
       return res.error('Forbidden: You do not have permission to view this user', 403);
     }
 

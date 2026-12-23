@@ -6,3 +6,57 @@ body {
 a {
     color: #00B7FF;
 }
+
+nav ul {
+    list-style: none;
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    padding: 0;
+}
+
+label {
+    display: block;
+    margin-top: 0.75rem;
+}
+
+input[type="email"],
+input[type="password"],
+input[type="text"] {
+    display: block;
+    width: 20rem;
+    max-width: 100%;
+    padding: 0.4rem;
+}
+
+label.check {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+button {
+    margin-top: 1rem;
+}
+
+form.inline button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #00B7FF;
+    font: inherit;
+    cursor: pointer;
+}
+
+.flash {
+    background: #fff4f4;
+    border: 1px solid #e0b4b4;
+    padding: 0.75rem 1rem;
+}
+
+.notice {
+    background: #f4fff4;
+    border: 1px solid #b4e0b4;
+    padding: 0.75rem 1rem;
+}

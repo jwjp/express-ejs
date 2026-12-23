@@ -1,13 +1,14 @@
 // middleware/gatekeeper.js
 
 import { logger } from '#utils/logger';
-import { parseList } from '#utils/env';
+import { authBypassEnabled, parseList } from '#utils/env';
+import { wantsJson } from '#utils/negotiate';
 
 /**
  * A middleware function that serves as a security gatekeeper to control access to routes.
  */
 const gatekeeper = (req, res, next) => {
-  if (process.env.NODE_ENV === 'development') {
+  if (authBypassEnabled()) {
     return next();
   }
 
@@ -15,9 +16,11 @@ const gatekeeper = (req, res, next) => {
   const publicPaths = parseList(process.env.PUBLIC_PATHS, [
     '/',
     '/login',
+    '/register',
     '/auth/login',
     '/auth/logout',
     '/auth/register',
+    '/auth/csrf',
     '/stylesheets/',
     '/fonts/',
     '/images/',
@@ -28,8 +31,8 @@ const gatekeeper = (req, res, next) => {
   const urlWithoutQuery = req.path.split('?')[0];
 
   // already login
-  if (urlWithoutQuery === '/login' && req.isAuthenticated()) {
-    return res.redirect(`/`);
+  if ((urlWithoutQuery === '/login' || urlWithoutQuery === '/register') && req.isAuthenticated()) {
+    return res.redirect('/');
   }
 
   // ip
@@ -59,7 +62,7 @@ const gatekeeper = (req, res, next) => {
     logger.warn('No authentication information.');
 
     // response text
-    if (req.accepts('json')) {
+    if (wantsJson(req)) {
       return res.status(401).json({
         success: false,
         message: 'No authentication information.'

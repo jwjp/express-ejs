@@ -1,6 +1,11 @@
 <%- include('partials/header') %>
 
 <h1><%= title %></h1>
-<p>Welcome to <%= title %></p>
+<% if (user) { %>
+    <p>Signed in as <%= user.name %>.</p>
+<% } else { %>
+    <p>Sign in to manage posts and users.</p>
+    <p><a href="/login">Log in</a> or <a href="/register">create an account</a>.</p>
+<% } %>
 
 <%- include('partials/footer') %>
