@@ -1,3 +1,11 @@
+<%- include('partials/header') %>
+
 <h1><%= message %></h1>
-<h2><%= error.status %></h2>
-<pre><%= error.stack %></pre>
+<% if (error && error.status) { %>
+    <p>Status <%= error.status %></p>
+<% } %>
+<% if (error && error.stack) { %>
+    <pre><%= error.stack %></pre>
+<% } %>
+
+<%- include('partials/footer') %>

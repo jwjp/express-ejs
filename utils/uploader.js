@@ -40,124 +40,7 @@ const localStorage = (destination) => async (file, customPath) => {
   return `/${path.relative('public', filepath).replace(/\\/g, '/')}`;
 };
 
-// AWS S3 Storage
-const s3Storage = () => {
-  return async (file, customPath) => {
-    // TODO: npm install @aws-sdk/client-s3 @aws-sdk/lib-storage
-    const { S3Client } = await import('@aws-sdk/client-s3');
-    const { Upload } = await import('@aws-sdk/lib-storage');
-
-    const s3Client = new S3Client({
-      region: process.env.AWS_REGION,
-      credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
-      }
-    });
-
-    const key = `${customPath}${Date.now()}-${file.originalname}`;
-    await new Upload({
-      client: s3Client,
-      params: {
-        Bucket: process.env.AWS_S3_BUCKET,
-        Key: key,
-        Body: file.buffer,
-        ContentType: file.mimetype
-      }
-    }).done();
-
-    return `https://${process.env.AWS_S3_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`;
-  };
-};
-
-// NCP Object Storage
-const ncpStorage = () => {
-  return async (file, customPath) => {
-    // TODO: npm install aws-sdk
-    const AWS = await import('aws-sdk');
-
-    // NCP는 AWS S3 호환 API를 사용합니다
-    const s3 = new AWS.S3({
-      endpoint: 'https://kr.object.ncloudstorage.com',
-      region: 'kr-standard',
-      credentials: {
-        accessKeyId: process.env.NCP_ACCESS_KEY,
-        secretAccessKey: process.env.NCP_SECRET_KEY
-      }
-    });
-    const bucket = process.env.NCP_BUCKET;
-
-    const key = `${customPath}${Date.now()}-${file.originalname}`;
-    await s3.putObject({
-      Bucket: bucket,
-      Key: key,
-      Body: file.buffer,
-      ContentType: file.mimetype
-    }).promise();
-
-    return `https://${bucket}.kr.object.ncloudstorage.com/${key}`;
-  };
-};
-
-// GCP Storage
-const gcpStorage = () => {
-  return async (file, customPath) => {
-    // TODO: npm install @google-cloud/storage
-    const { Storage } = await import('@google-cloud/storage');
-    const storage = new Storage();
-    const bucket = storage.bucket(process.env.GCP_BUCKET);
-
-    const filename = `${customPath}${Date.now()}-${file.originalname}`;
-    const blob = bucket.file(filename);
-
-    await blob.save(file.buffer, {
-      contentType: file.mimetype,
-      public: true,  // Make the file publicly accessible
-      metadata: {
-        cacheControl: 'public, max-age=31536000' // 1 year cache
-      }
-    });
-
-    return blob.publicUrl();
-  };
-};
-
-// Azure Blob Storage
-const azureStorage = () => {
-  return async (file, customPath) => {
-    // TODO: npm install @azure/storage-blob
-    const { BlobServiceClient } = await import('@azure/storage-blob');
-    const blobServiceClient = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING);
-    const containerClient = blobServiceClient.getContainerClient(process.env.AZURE_STORAGE_CONTAINER);
-
-    const blobName = `${customPath}${Date.now()}-${file.originalname}`;
-    const blockBlobClient = containerClient.getBlockBlobClient(blobName);
-
-    await blockBlobClient.upload(file.buffer, file.buffer.length, {
-      blobHTTPHeaders: {
-        blobContentType: file.mimetype,
-        blobCacheControl: 'public, max-age=31536000'
-      }
-    });
-
-    return blockBlobClient.url;
-  };
-};
-
-// Storage selector
-const getStorage = (type, destination) => {
-  const storages = {
-    's3': async () => { throw createError(501, 'AWS S3 storage is not currently configured.'); }, // s3Storage(),
-    'ncp': async () => { throw createError(501, 'NCP storage is not currently configured.'); }, // ncpStorage(),
-    'gcp': async () => { throw createError(501, 'GCP storage is not currently configured.'); }, // gcpStorage(),
-    'azure': async () => { throw createError(501, 'Azure Blob storage is not currently configured.'); }, // azureStorage(),
-    'local': localStorage(destination)
-  };
-
-  return storages[type] || storages.local;
-};
-
-// Create uploader
+// Create uploader. Only local disk is implemented.
 const createUploader = ({
                           destination = config.uploadPath,
                           fileSize = config.maxSize,
@@ -176,11 +59,16 @@ const createUploader = ({
     }
   });
 
-  const uploadToStorage = getStorage(storage, destination);
+  const uploadToStorage = localStorage(destination);
 
   const handleUpload = async (req, res, next) => {
     try {
       if (!req.file && !req.files) return next();
+
+      const selected = storage || 'local';
+      if (selected !== 'local') {
+        return next(createError(501, `Storage "${selected}" is not available. Set STORAGE_TYPE=local.`));
+      }
 
       const files = req.files || [req.file];
       await Promise.all(
@@ -206,21 +94,21 @@ const uploader = {
   profile: createUploader({
     destination: 'public/uploads/profiles',
     fileSize: 1 * 1024 * 1024,
-    storage: process.env.STORAGE_TYPE,
+    storage: process.env.STORAGE_TYPE || 'local',
     customPath: 'images/'
   }),
 
   product: createUploader({
     destination: 'public/uploads/products',
     fileSize: 10 * 1024 * 1024,
-    storage: process.env.STORAGE_TYPE,
+    storage: process.env.STORAGE_TYPE || 'local',
     customPath: 'files/'
   }),
 
   sample: createUploader({
     destination: 'public/uploads/samples',
     fileSize: 2 * 1024 * 1024,
-    storage: process.env.STORAGE_TYPE,
+    storage: process.env.STORAGE_TYPE || 'local',
     customPath: 'images/'
   }),
 

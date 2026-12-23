@@ -6,8 +6,8 @@ import { body } from 'express-validator';
 import validate from '#utils/validator';
 import User from '#models/user';
 import { logger } from '#utils/logger';
-import throttler from '#utils/throttler';
 import safeLocalPath from '#utils/safeRedirect';
+import { wantsJson } from '#utils/negotiate';
 
 const router = express.Router();
 
@@ -40,7 +40,7 @@ const registerValidation = [
   body('password')
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long')
-    .matches(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[@$!%*#?&])[A-Za-z\d@$!%*#?&]/)
+    .matches(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[@$!%*#?&])[A-Za-z\d@$!%*#?&]+$/)
     .withMessage('Password must contain letters, numbers, and special characters')
 ];
 
@@ -62,14 +62,17 @@ router.post('/login', validate(loginValidation), (req, res, next) => {
   const rememberMe = req.body?.rememberMe === 'true';
 
   if (req.isAuthenticated()) {
+    if (!wantsJson(req)) {
+      return res.redirect('/');
+    }
     return res.error('You are already logged in', 400);
   }
 
-  passport.authenticate('local', (err, user, info) => {
+  passport.authenticate('local', (err, user) => {
     if (err) {
       // Exceeded login attempt limit
       if (err.status === 429) {
-        if (req.accepts('json')) {
+        if (wantsJson(req)) {
           return res.error(err.message, err.status, {
             remainingTime: err.remainingTime
           });
@@ -79,7 +82,7 @@ router.post('/login', validate(loginValidation), (req, res, next) => {
 
       // Authentication failed
       if (err.status === 401) {
-        if (req.accepts('json')) {
+        if (wantsJson(req)) {
           return res.error(err.message, err.status, {
             remainingAttempts: err.remainingAttempts
           });
@@ -92,28 +95,29 @@ router.post('/login', validate(loginValidation), (req, res, next) => {
       return next(err);
     }
 
-    // Log in the user
-    req.logIn(user, (err) => {
-      if (err) {
-        logger.error('Error logging in user:', err);
-        return next(err);
+    // Replace the anonymous session before attaching the user.
+    const returnTo = safeLocalPath(req.session.returnTo);
+    req.session.regenerate((regenErr) => {
+      if (regenErr) {
+        return next(regenErr);
       }
 
-      // Remember Me
-      if (rememberMe) {
-        req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000; // 30 days
-      }
+      req.logIn(user, (loginErr) => {
+        if (loginErr) {
+          logger.error('Error logging in user:', loginErr);
+          return next(loginErr);
+        }
 
-      // Handle API requests
-      if (req.accepts('json')) {
-        return res.success('Login successful', { user });
-      }
+        if (rememberMe) {
+          req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000; // 30 days
+        }
 
-      // Handle web requests - redirect to the home page or the originally requested URL
-      const redirectTo = safeLocalPath(req.session.returnTo);
-      delete req.session.returnTo;
+        if (wantsJson(req)) {
+          return res.success('Login successful', { user });
+        }
 
-      return res.redirect(redirectTo);
+        return res.redirect(returnTo);
+      });
     });
   })(req, res, next);
 });
@@ -128,6 +132,10 @@ router.post('/register', validate([...registerValidation, ...confirmPasswordVali
     // Check if email already exists
     const existingUser = await User.findUserByEmail(email);
     if (existingUser) {
+      if (!wantsJson(req)) {
+        req.session.flash = { message: 'Email already in use' };
+        return res.redirect('/register');
+      }
       return res.error('Email already in use', 400);
     }
 
@@ -139,10 +147,18 @@ router.post('/register', validate([...registerValidation, ...confirmPasswordVali
       role: 'user'
     });
 
+    if (!wantsJson(req)) {
+      return res.redirect('/login?registered=1');
+    }
+
     res.success('Registration successful', { userId });
   } catch (error) {
     // Check for duplicate email error
     if (error.code === 'ER_DUP_ENTRY') {
+      if (!wantsJson(req)) {
+        req.session.flash = { message: 'Email already in use' };
+        return res.redirect('/register');
+      }
       return res.error('Email already in use', 400);
     }
 
@@ -152,21 +168,55 @@ router.post('/register', validate([...registerValidation, ...confirmPasswordVali
 });
 
 /**
- * GET /auth/logout - Log out the user
+ * GET /auth/csrf - Issue the session CSRF token for JSON clients
  */
-router.get('/logout', throttler(), (req, res, next) => {
-  if (req.isAuthenticated()) {
-    req.logout((err) => {
-      if (err) {
-        logger.error('Error logging out:', err);
-        return next(err);
-      }
+router.get('/csrf', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.success('CSRF token', { csrfToken: res.locals.csrfToken });
+});
 
-      res.redirect('/login');
-    });
-  } else {
-    res.redirect('/');
+/**
+ * GET /auth/logout - Confirm logout. The session ends on POST so a cross-site GET cannot log the user out.
+ */
+router.get('/logout', (req, res) => {
+  if (wantsJson(req)) {
+    return res.success('Submit a POST request to log out');
   }
+  if (!req.isAuthenticated()) {
+    return res.redirect('/');
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.render('logout', { title: 'Log out' });
+});
+
+/**
+ * POST /auth/logout - Log out the user
+ */
+router.post('/logout', (req, res, next) => {
+  if (!req.isAuthenticated()) {
+    if (wantsJson(req)) {
+      return res.success('Logged out');
+    }
+    return res.redirect('/');
+  }
+
+  req.logout((err) => {
+    if (err) {
+      logger.error('Error logging out:', err);
+      return next(err);
+    }
+
+    req.session.destroy((destroyErr) => {
+      if (destroyErr) {
+        return next(destroyErr);
+      }
+      res.clearCookie('connect.sid', { path: '/' });
+      if (wantsJson(req)) {
+        return res.json({ success: true, message: 'Logged out' });
+      }
+      return res.redirect('/login');
+    });
+  });
 });
 
 export default router;

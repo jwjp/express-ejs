@@ -11,22 +11,23 @@ A robust Express.js 5 + EJS 3 boilerplate with secure defaults, structured middl
 - Dynamic page rendering
 
 ### File Upload System
-- Multer-based uploads with pluggable storage
-- Local storage out of the box (public/uploads)
-- Cloud providers prepared (commented placeholders until SDKs installed):
-  - AWS S3, Azure Blob Storage, Google Cloud Storage, Naver Cloud Platform
-- Automatic MIME type validation, file size limits, custom paths
+- Multer-based uploads stored on local disk (`public/uploads`)
+- MIME type and extension must agree, with a size limit per preset
 
 ### Security & Sessions
 - Helmet security headers
 - CORS enabled
 - Rate limiting + Slowdown (express-rate-limit, express-slow-down)
 - Session management via express-session + session-file-store
+- Session CSRF token on every unsafe request (`_csrf` field or `x-csrf-token` header)
+- Cookie `Secure` follows the request protocol. Set `TRUST_PROXY=true` behind a TLS proxy
 - Compression (gzip)
 
 ### Authentication & Access Control
 - Passport.js (Local strategy) with login-attempt throttling
-- Gatekeeper middleware: in production, restricts access to non-public routes unless authenticated
+- Login, register, and logout pages
+- Gatekeeper middleware restricts non-public routes unless the request is authenticated
+- `AUTH_BYPASS=true` skips that check on a trusted machine. Production ignores the flag
 
 ### Advanced Logging
 - Winston with daily rotation (winston-daily-rotate-file)
@@ -52,12 +53,19 @@ express-ejs/
 ├── sessions/                  # Session storage (FileStore)
 ├── utils/                     # Reusable utilities
 │   ├── authorizer.js          # Role/permission guards
+│   ├── csrf.js                # Session CSRF token
 │   ├── db.js                  # MySQL pool + transaction helpers
+│   ├── env.js                 # Environment parsing and production checks
+│   ├── ids.js                 # Id comparison across MySQL types
 │   ├── logger.js              # Winston logger factory
+│   ├── negotiate.js           # HTML vs JSON content negotiation
 │   ├── throttler.js           # Rate/slow-down combinator
-│   ├── uploader.js            # Multer + storage dispatcher (local/cloud)
+│   ├── uploader.js            # Multer local storage
 │   └── validator.js           # express-validator integration
-├── views/                     # EJS templates
+├── sql/
+│   └── schema.sql             # users and posts tables
+├── test/                      # node:test
+├── views/                     # EJS templates (home, login, register, error)
 ├── app.js                     # Main Express app (middleware pipeline)
 ├── package.json               # ESM + path aliases (imports)
 └── .env(.example)             # Environment configuration
@@ -90,6 +98,10 @@ npm start
 ```
 The server reads PORT from the environment (defaults to 3000). See bin/www.
 
+```shell
+npm test
+```
+
 - PM2 (development):
 ```shell
 pm2 start ecosystem.config.cjs --only express-ejs/development
@@ -104,50 +116,27 @@ The PM2 config sets PORT=3009 by default and uses wait_ready so the process sign
 ## Configuration
 Configure the following in your .env (see .env.example for a starting point):
 ```
-# Storage Configuration (local, s3, azure, gcp, ncp)
 STORAGE_TYPE=local
 
-# AWS S3 Configuration
-AWS_ACCESS_KEY_ID=your_access_key
-AWS_SECRET_ACCESS_KEY=your_secret_key
-AWS_REGION=ap-northeast-2
-AWS_S3_BUCKET=your_bucket_name
-
-# Azure Blob Storage Configuration
-AZURE_STORAGE_CONNECTION_STRING=your_connection_string
-AZURE_STORAGE_CONTAINER=your_container_name
-
-# GCP Storage Configuration
-GCP_BUCKET=your_bucket_name
-GOOGLE_APPLICATION_CREDENTIALS=path/to/credentials.json
-
-# NCP Storage Configuration
-NCP_ACCESS_KEY=your_access_key
-NCP_SECRET_KEY=your_secret_key
-NCP_BUCKET=your_bucket_name
-
-# Session Configuration
 SESSION_SECRET=your_session_secret
 TRUST_PROXY=false
+AUTH_BYPASS=false
 
-# CORS Configuration
 CORS_ORIGINS=*
 CORS_CREDENTIALS=false
 
-# Access Control
-PUBLIC_PATHS=/,/login,/auth/login,/auth/logout,/auth/register,/stylesheets/,/fonts/,/images/,/javascripts/
+PUBLIC_PATHS=/,/login,/register,/auth/login,/auth/logout,/auth/register,/auth/csrf,/stylesheets/,/fonts/,/images/,/javascripts/
 ALLOWED_IPS=*
 
-# Database Configuration
-# DB_PASSWORD may be empty for local development, but production should use a dedicated password.
 DB_HOST=localhost
 DB_PORT=3306
 DB_USER=root
 DB_PASSWORD=your_password
 DB_DATABASE=your_database
-# Logs write statements without their values when true.
 QUERY_LOG_ENABLED=false
 ```
+
+Apply `sql/schema.sql` to an empty database before using the user and post routes. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
 
 ## File Upload Usage
 utils/uploader.js exports a default uploader object with presets (profile, product, sample, default). Each preset provides .single(field) and .array(field, maxCount) that return arrays of middleware (multer + storage writer).
@@ -163,7 +152,8 @@ router.post(
   '/upload',
   ...uploader.profile.single('avatar'),
   (req, res) => {
-    return res.json({ url: req.file?.location }); // location is set by storage layer
+    // Send the token from GET /auth/csrf in the x-csrf-token header.
+    return res.json({ url: req.file?.location });
   }
 );
 
@@ -181,12 +171,8 @@ export default router;
 ```
 
 Notes:
-- Local storage works out of the box and saves files under public/uploads (returned URLs are web-accessible).
-- Cloud providers are prepared but commented in utils/uploader.js. To use them, install the SDKs and enable the storage in getStorage():
-  - AWS S3: @aws-sdk/client-s3 @aws-sdk/lib-storage
-  - GCP: @google-cloud/storage
-  - Azure: @azure/storage-blob
-  - NCP: aws-sdk
+- Files are saved under public/uploads and the returned URLs are web-accessible.
+- `STORAGE_TYPE` other than `local` responds with 501.
 
 ## Middleware Pipeline (app.js)
 Order of middleware (simplified):
@@ -199,9 +185,12 @@ Order of middleware (simplified):
 7. accessLogger (morgan → winston)
 8. responseHandler (res.success / res.error)
 9. throttler (slowDown + rateLimit)
-10. static files (public/)
-11. dynamic router loading (routes/**/*)
-12. 404 and centralized error handler
+10. CSRF
+11. static files (public/)
+12. dynamic router loading (routes/**/*)
+13. 404 and centralized error handler
+
+Browsers receive HTML. Clients that send `Accept: application/json` (or no HTML preference) receive JSON. Logout is a POST. `GET /auth/logout` only renders a confirmation page.
 
 ## Logging
 - All logs are written under logs/ with daily rotation

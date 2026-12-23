@@ -1,30 +1,9 @@
-// models/users.js
+// models/user.js
 
 import { db, transaction } from '#utils/db';
 import bcrypt from 'bcrypt';
 
-/*
-```mysql
-create table users
-(
-    id            bigint unsigned auto_increment
-        primary key,
-    name          varchar(255)               not null,
-    email         varchar(255)               not null,
-    password      varchar(255)               not null,
-    role          varchar(50) default 'user' not null,
-    permissions   json                       null,
-    profile_image varchar(255)               null,
-    last_login_at timestamp                  null,
-    created_at    timestamp                  null,
-    updated_at    timestamp                  null,
-    constraint users_email_unique
-        unique (email)
-) collate = utf8mb4_unicode_ci;
-
-create index idx_users_role on users (role);
-```
-*/
+// Table definition: sql/schema.sql
 
 /**
  * User model class

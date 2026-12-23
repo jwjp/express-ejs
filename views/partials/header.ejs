@@ -3,19 +3,36 @@
 <head>
     <title><%= title %></title>
     <link rel='stylesheet' href='/stylesheets/style.css' />
-
-    <!-- 
-      Use type="module" to load main.js as a module.
-      The defer attribute ensures the script runs after HTML parsing, preventing page loading blocks.
-    -->
     <script type="module" src="/javascripts/main.js" defer></script>
 </head>
 <body>
+<% if (flash && flash.errors && flash.errors.length) { %>
+    <div class="flash" role="alert">
+        <ul>
+            <% flash.errors.forEach(function (item) { %>
+                <li><%= item.message %></li>
+            <% }) %>
+        </ul>
+    </div>
+<% } else if (flash && flash.message) { %>
+    <p class="flash" role="alert"><%= flash.message %></p>
+<% } %>
 <header>
     <nav>
         <ul>
             <li><a href="/">Home</a></li>
-            <li><a href="/users">Users</a></li>
+            <% if (user) { %>
+                <li><%= user.name %></li>
+                <li>
+                    <form class="inline" method="post" action="/auth/logout">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <button type="submit">Log out</button>
+                    </form>
+                </li>
+            <% } else { %>
+                <li><a href="/login">Log in</a></li>
+                <li><a href="/register">Register</a></li>
+            <% } %>
         </ul>
     </nav>
 </header>

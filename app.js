@@ -14,6 +14,8 @@ import routerLoader from '#middleware/routerLoader';
 import responseHandler from '#middleware/responseHandler';
 import compression from 'compression';
 import throttler from '#utils/throttler';
+import { csrfProtection } from '#utils/csrf';
+import { wantsJson } from '#utils/negotiate';
 import { getSessionSecret, parseList, toBoolean, validateCoreEnv } from '#utils/env';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -27,6 +29,15 @@ validateCoreEnv();
 // 0. view engine setup
 app.set('views', path.join(import.meta.dirname, 'views'));
 app.set('view engine', 'ejs');
+app.set('json escape', true);
+
+// Defaults so an error page can render before later middleware fills these in.
+app.use((req, res, next) => {
+  res.locals.user = null;
+  res.locals.flash = null;
+  res.locals.csrfToken = '';
+  next();
+});
 
 if (toBoolean(process.env.TRUST_PROXY, isProduction)) {
   app.set('trust proxy', 1);
@@ -63,6 +74,7 @@ app.use(cookieParser());
 // 4. Session
 app.use(session({
   store: new FileStore({
+    path: process.env.SESSION_PATH || './sessions',
     retries: 0,
     ttl: 12 * 60 * 60, // 12 hours
   }),
@@ -70,7 +82,8 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: isProduction,
+    // Follows the request protocol. Set TRUST_PROXY=true behind a TLS terminator.
+    secure: 'auto',
     httpOnly: true,
     sameSite: 'lax',
     maxAge: 60 * 60 * 1000 * 12, // 12 hours
@@ -90,33 +103,53 @@ app.use(responseHandler());
 // 8. Throttler
 app.use(throttler());
 
-// 9. Static
+// 9. View locals and CSRF. Flash is copied off the session before routes set a new one.
+app.use((req, res, next) => {
+  res.locals.user = req.user || null;
+  res.locals.csrfToken = '';
+  if (req.session && Object.prototype.hasOwnProperty.call(req.session, 'flash')) {
+    res.locals.flash = req.session.flash;
+    delete req.session.flash;
+  } else {
+    res.locals.flash = null;
+  }
+  next();
+});
+app.use(csrfProtection);
+app.use((req, res, next) => {
+  res.vary('Accept');
+  next();
+});
+
+// 10. Static
 app.use(express.static(path.join(import.meta.dirname, 'public'), { extensions: ['html'] }));
 
-// 10. Router
+// 11. Router
 await routerLoader(path.join(import.meta.dirname, 'routes'))(app);
 
-// TODO: - https: nginx
-//       - cache
-//       - session-redis-store
-//       - ORM (Sequelize, Prisma, TypeORM, ...)
+// TODO: terminate TLS at nginx and set TRUST_PROXY=true.
+//       Move sessions off the local disk before running more than one host.
+//       Add a cache and an ORM when the query surface needs them.
 
-// 11. 404 Error
+// 12. 404 Error
 app.use((req, res, next) => {
-  logger.error(`404 Not Found: ${req.originalUrl}`);
   next(createError(404));
 });
 
-// 12. Error
+// 13. Error
 app.use((err, req, res, next) => {
-  logger.error(err?.stack);
-
   const status = err.status || 500;
+  if (status >= 500) {
+    logger.error(err?.stack || err.message);
+  } else {
+    logger.warn(`${status} ${req.method} ${req.originalUrl}`);
+  }
+
   const message = status >= 500 && isProduction
     ? 'Internal Server Error'
     : err.message || 'Internal Server Error';
 
-  if (req.accepts('json')) {
+  if (wantsJson(req)) {
     return res.status(status).json({
       success: false,
       message
@@ -125,9 +158,10 @@ app.use((err, req, res, next) => {
 
   res.status(status);
   res.render('error', {
+    title: message,
     success: false,
     message,
-    error: req.app.get('env') === 'development' ? err : {}
+    error: isProduction ? {} : err
   });
 });
 

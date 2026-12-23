@@ -17,24 +17,22 @@ const logFormat = winston.format.combine(
   })
 );
 
-// logger
-const logger = winston.createLogger({
-  format: logFormat,
-  transports: [
-    // console logging (for PM2)
-    new winston.transports.Console(),
+const isTest = process.env.NODE_ENV === 'test';
 
-    // normal log setting
+const transports = [
+  new winston.transports.Console({ silent: isTest })
+];
+
+if (!isTest) {
+  transports.push(
     new winstonDaily({
       level: 'info',
       datePattern: 'YYYY-MM-DD',
       dirname: 'logs',
       filename: '%DATE%.log',
-      maxFiles: '14d',      // 14 days
-      zippedArchive: true   // older files are compressed
+      maxFiles: '14d',
+      zippedArchive: true
     }),
-
-    // error log setting
     new winstonDaily({
       level: 'error',
       datePattern: 'YYYY-MM-DD',
@@ -43,11 +41,23 @@ const logger = winston.createLogger({
       maxFiles: '14d',
       zippedArchive: true
     })
-  ]
+  );
+}
+
+const logger = winston.createLogger({
+  format: logFormat,
+  transports
 });
 
 // create logger with file
 const createLogger = (folder) => {
+  if (isTest) {
+    return winston.createLogger({
+      silent: true,
+      transports: [new winston.transports.Console({ silent: true })]
+    });
+  }
+
   return winston.createLogger({
     format: logFormat,
     transports: [

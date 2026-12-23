@@ -20,6 +20,7 @@ router.get('/', (req, res) => {
 
 /**
  * POST /examples/upload
+ * Send the session token from GET /auth/csrf in the x-csrf-token header.
  */
 router.post('/upload', uploader.sample.array('test'), (req, res, next) => {
   res.success('success', req?.file?.originalname || req?.files?.map(file => file.originalname) || [] );

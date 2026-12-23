@@ -4,7 +4,8 @@ import express from 'express';
 import { body } from 'express-validator';
 import validate from '#utils/validator';
 import Post from '#models/post';
-import { role, permission } from '#utils/authorizer';
+import { permission } from '#utils/authorizer';
+import { sameId } from '#utils/ids';
 import { logger } from '#utils/logger';
 
 const router = express.Router();
@@ -146,6 +147,10 @@ router.put('/:id', permission('update:posts'), validate(postValidation), async (
       return res.error('Invalid post ID', 400);
     }
 
+    if (!req.user) {
+      return res.error('Unauthorized', 401);
+    }
+
     const { title, content } = req.body;
 
     // Check if post exists
@@ -155,7 +160,7 @@ router.put('/:id', permission('update:posts'), validate(postValidation), async (
     }
 
     // Check if user is authorized to update this post
-    if (req.user.role !== 'admin' && post.user_id !== req.user.id) {
+    if (req.user.role !== 'admin' && !sameId(post.user_id, req.user.id)) {
       return res.error('Forbidden: You do not have permission to update this post', 403);
     }
 
@@ -179,6 +184,10 @@ router.delete('/:id', permission('delete:posts'), async (req, res, next) => {
       return res.error('Invalid post ID', 400);
     }
 
+    if (!req.user) {
+      return res.error('Unauthorized', 401);
+    }
+
     // Check if post exists
     const post = await Post.findPostById(postId);
     if (!post) {
@@ -186,7 +195,7 @@ router.delete('/:id', permission('delete:posts'), async (req, res, next) => {
     }
 
     // Check if user is authorized to delete this post
-    if (req.user.role !== 'admin' && post.user_id !== req.user.id) {
+    if (req.user.role !== 'admin' && !sameId(post.user_id, req.user.id)) {
       return res.error('Forbidden: You do not have permission to delete this post', 403);
     }
 

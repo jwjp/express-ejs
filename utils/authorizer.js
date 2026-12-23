@@ -1,6 +1,8 @@
 // middleware/authorization.js
 
 import { logger } from '#utils/logger';
+import { authBypassEnabled } from '#utils/env';
+import { wantsJson } from '#utils/negotiate';
 
 const normalizePermissions = (permissions) => {
   if (!permissions) {
@@ -31,8 +33,7 @@ const normalizePermissions = (permissions) => {
  */
 const role = (roles) => {
   return (req, res, next) => {
-    // Skip in development mode
-    if (process.env.NODE_ENV === 'development') {
+    if (authBypassEnabled()) {
       return next();
     }
 
@@ -40,8 +41,7 @@ const role = (roles) => {
     if (!req.user) {
       logger.warn('Authorization failed: No user found');
 
-      // Determine response format based on Accept header
-      if (req.accepts('json')) {
+      if (wantsJson(req)) {
         return res.error('Unauthorized', 401);
       }
 
@@ -60,12 +60,12 @@ const role = (roles) => {
     logger.warn(`Authorization failed: User ${req.user.id} with role ${req.user.role} attempted to access resource requiring ${requiredRoles.join(', ')}`);
 
     // Determine response format based on Accept header
-    if (req.accepts('json')) {
+    if (wantsJson(req)) {
       return res.error('Forbidden: Insufficient permissions', 403);
     }
 
-    // Handle web requests
-    return res.render('error', {
+    return res.status(403).render('error', {
+      title: 'Forbidden',
       message: 'Forbidden: Insufficient permissions',
       error: { status: 403 }
     });
@@ -79,8 +79,7 @@ const role = (roles) => {
  */
 const permission = (permissions) => {
   return (req, res, next) => {
-    // Skip in development mode
-    if (process.env.NODE_ENV === 'development') {
+    if (authBypassEnabled()) {
       return next();
     }
 
@@ -88,8 +87,7 @@ const permission = (permissions) => {
     if (!req.user) {
       logger.warn('Authorization failed: No user found');
 
-      // Determine response format based on Accept header
-      if (req.accepts('json')) {
+      if (wantsJson(req)) {
         return res.error('Unauthorized', 401);
       }
 
@@ -116,12 +114,12 @@ const permission = (permissions) => {
     logger.warn(`Authorization failed: User ${req.user.id} attempted to access resource requiring permissions ${requiredPermissions.join(', ')}`);
 
     // Determine response format based on Accept header
-    if (req.accepts('json')) {
+    if (wantsJson(req)) {
       return res.error('Forbidden: Insufficient permissions', 403);
     }
 
-    // Handle web requests
-    return res.render('error', {
+    return res.status(403).render('error', {
+      title: 'Forbidden',
       message: 'Forbidden: Insufficient permissions',
       error: { status: 403 }
     });
