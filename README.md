@@ -150,9 +150,9 @@ QUERY_LOG_ENABLED=false
 
 Apply `sql/schema.sql` before using users, posts, password reset, or `SESSION_STORE=mysql`. That store and `npm run seed:admin` apply the file on startup. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
 
-The production PM2 app sets `SESSION_STORE=mysql` and `ALLOW_REGISTRATION=false`. Create the first admin with `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin`. The password follows the register rule: at least 8 characters, with a letter, a number, and one of `@$!%*#?&`.
+The production PM2 app sets `SESSION_STORE=mysql`, `ALLOW_REGISTRATION=false`, and `TRUST_PROXY=true`. Terminate TLS in nginx with `deploy/nginx.conf` and proxy to `127.0.0.1:3009`. Create the first admin with `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin`. The password follows the register rule: at least 8 characters, with a letter, a number, and one of `@$!%*#?&`.
 
-Set `SMTP_HOST` (and `APP_BASE_URL` when the public origin differs from the request host) before relying on password reset in production. GitHub Actions runs `npm test` on Ubuntu with Node 22. The test job does not start MySQL.
+Set `SMTP_HOST` (and `APP_BASE_URL` when the public origin differs from the request host) before relying on password reset in production. GitHub Actions runs `npm test` on Ubuntu with Node 22, and a second job runs `npm run test:mysql` against MySQL 8.
 
 ## File Upload Usage
 utils/uploader.js exports a default uploader object with presets (profile, product, sample, default). Each preset provides .single(field) and .array(field, maxCount) that return arrays of middleware (multer + storage writer).

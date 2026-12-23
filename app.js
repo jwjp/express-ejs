@@ -127,8 +127,7 @@ app.use(express.static(path.join(import.meta.dirname, 'public'), { extensions: [
 // 11. Router
 await routerLoader(path.join(import.meta.dirname, 'routes'))(app);
 
-// TODO: terminate TLS at nginx and set TRUST_PROXY=true.
-//       Add a cache and an ORM when the query surface needs them.
+// TODO: Add a cache and an ORM when the query surface needs them.
 
 // 12. 404 Error
 app.use((req, res, next) => {

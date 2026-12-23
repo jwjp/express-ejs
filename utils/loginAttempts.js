@@ -63,19 +63,26 @@ const createMysqlTracker = ({ windowMs = 30 * 1000, maxAttempts = 5 } = {}) => {
     async hit(rawKey) {
       const key = storageKey(rawKey);
       return transaction(async (conn) => {
+        const now = Date.now();
+        // Insert first so two workers lock the same row before either one counts.
+        await conn.execute(
+          `INSERT INTO login_attempts (attempt_key, attempt_count, last_attempt_at) VALUES (?, 0, ?)
+           ON DUPLICATE KEY UPDATE attempt_key = attempt_key`,
+          [key, now]
+        );
         const [rows] = await conn.execute(
           'SELECT attempt_count, last_attempt_at FROM login_attempts WHERE attempt_key = ? FOR UPDATE',
           [key]
         );
-        const existing = rows.length
-          ? { count: Number(rows[0].attempt_count), last: Number(rows[0].last_attempt_at) }
-          : null;
-        const decision = nextAttempt(existing, Date.now(), windowMs, maxAttempts);
+        const existing = {
+          count: Number(rows[0].attempt_count),
+          last: Number(rows[0].last_attempt_at)
+        };
+        const decision = nextAttempt(existing, now, windowMs, maxAttempts);
         if (!decision.limited) {
           await conn.execute(
-            `INSERT INTO login_attempts (attempt_key, attempt_count, last_attempt_at) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE attempt_count = VALUES(attempt_count), last_attempt_at = VALUES(last_attempt_at)`,
-            [key, decision.count, decision.last]
+            'UPDATE login_attempts SET attempt_count = ?, last_attempt_at = ? WHERE attempt_key = ?',
+            [decision.count, decision.last, key]
           );
         }
         return decision;
