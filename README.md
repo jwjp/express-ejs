@@ -89,7 +89,7 @@ express-ejs/
 ## Installation
 ```shell
 # Clone repository
-git clone git@github.com:jiwonio/express-ejs.git
+git clone https://github.com/jwjp/express-ejs.git
 cd express-ejs
 
 # Install dependencies
