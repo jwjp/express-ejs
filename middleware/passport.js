@@ -38,18 +38,10 @@ const configureLocalStrategy = () => {
         // Find user by email
         const user = await User.findUserByEmail(email);
 
-        // If user not found
-        if (!user) {
-          const err = new Error('Incorrect email or password');
-          err.status = 401;
-          err.remainingAttempts = outcome.remainingAttempts;
-          return done(err);
-        }
+        // Unknown users go through the same comparison
+        const isValid = await User.verifyPassword(password, user?.password);
 
-        // Verify password
-        const isValid = await User.verifyPassword(password, user.password);
-
-        // If password is invalid
+        // If the user is unknown or the password is invalid
         if (!isValid) {
           const err = new Error('Incorrect email or password');
           err.status = 401;
@@ -81,14 +73,18 @@ const configurePassport = () => {
   passport.use(configureLocalStrategy());
 
   // Serialize user to the session
-  passport.serializeUser((user, done) => {
-    done(null, user.id);
+  passport.serializeUser(async (user, done) => {
+    try {
+      done(null, await User.sessionFor(user.id));
+    } catch (error) {
+      done(error);
+    }
   });
 
   // Deserialize user from the session
-  passport.deserializeUser(async (id, done) => {
+  passport.deserializeUser(async (saved, done) => {
     try {
-      const user = await User.findUserById(id);
+      const user = await User.findUserBySession(saved);
       if (!user) {
         return done(null, false);
       }

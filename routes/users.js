@@ -1,7 +1,9 @@
 // routes/users.js
 
 import express from 'express';
+import { body } from 'express-validator';
 import User from '#models/user';
+import validate from '#utils/validator';
 import { normalizePermissions, role, permission } from '#utils/authorizer';
 import { sameId } from '#utils/ids';
 import { logger } from '#utils/logger';
@@ -79,6 +81,39 @@ router.get('/:id', async (req, res, next) => {
     res.success('User retrieved successfully', user);
   } catch (error) {
     logger.error('Error retrieving user:', error);
+    next(error);
+  }
+});
+
+/**
+ * POST /users/:id/role - Change the role of another user (admin only)
+ */
+router.post('/:id/role', role('admin'), validate([
+  body('role').isIn(['user', 'admin']).withMessage('Role must be user or admin')
+]), async (req, res, next) => {
+  const answer = (message, status = 200) => {
+    if (wantsJson(req)) {
+      return status === 200 ? res.success(message) : res.error(message, status);
+    }
+    req.session.flash = { message };
+    return res.redirect('/users');
+  };
+
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId < 1) {
+      return answer('Invalid user ID', 400);
+    }
+    if (sameId(req.user?.id, userId)) {
+      return answer('You cannot change your own role', 400);
+    }
+    if (!await User.setRole(userId, req.body.role)) {
+      return answer('User not found', 404);
+    }
+    logger.info(`User ${req.user?.id} set the role of user ${userId} to ${req.body.role}`);
+    return answer('Role updated');
+  } catch (error) {
+    logger.error('Error changing role:', error);
     next(error);
   }
 });

@@ -8,7 +8,9 @@ if (!enabled) {
   test('mysql integration', { skip: 'Set RUN_MYSQL_TESTS=1 with a reachable MySQL database' }, () => {});
 } else {
   process.env.NODE_ENV = 'test';
-  process.env.SESSION_STORE = 'mysql';
+  // The same tests run with SESSION_STORE=redis and CACHE_STORE=redis in CI.
+  process.env.SESSION_STORE = process.env.SESSION_STORE || 'mysql';
+  process.env.CACHE_STORE = process.env.CACHE_STORE || 'memory';
   process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-session-secret';
   process.env.AUTH_BYPASS = 'false';
   process.env.ALLOW_REGISTRATION = 'true';
@@ -21,9 +23,12 @@ if (!enabled) {
 
   const { default: app } = await import('../app.js');
   const { closePool, db } = await import('#utils/db');
+  const { closeRedis, redis } = await import('#utils/redis');
   const { createMysqlSessionStore } = await import('#utils/sessionStore');
   const { createMysqlTracker } = await import('#utils/loginAttempts');
   const { createResetToken } = await import('#models/passwordReset');
+  const { default: Post } = await import('#models/post');
+  const { default: User, ADMIN_PERMISSIONS } = await import('#models/user');
   const session = (await import('express-session')).default;
 
   const browserAccept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
@@ -98,6 +103,7 @@ if (!enabled) {
       });
     }
     await closePool();
+    await closeRedis();
   });
 
   test('two session stores share one MySQL row', async () => {
@@ -182,8 +188,12 @@ if (!enabled) {
     assert.match(posts.text, /No posts yet/);
     assert.match(posts.text, new RegExp(name));
 
-    const sessions = await db('SELECT COUNT(*) AS total FROM sessions');
-    assert.ok(Number(sessions[0].total) >= 1);
+    if (process.env.SESSION_STORE === 'redis') {
+      assert.ok((await redis().keys('sess:*')).length >= 1);
+    } else {
+      const sessions = await db('SELECT COUNT(*) AS total FROM sessions');
+      assert.ok(Number(sessions[0].total) >= 1);
+    }
 
     const forgotPage = await send('/forgot', { accept: browserAccept, jar });
     const forgot = await send('/auth/forgot', {
@@ -221,15 +231,10 @@ if (!enabled) {
     assert.equal(reset.status, 302);
     assert.match(reset.location, /\/login\?reset=1$/);
 
-    const stillIn = await send('/posts', { accept: browserAccept, jar });
-    assert.equal(stillIn.status, 200);
-    const loggedOutFirst = await send('/auth/logout', {
-      method: 'POST',
-      accept: browserAccept,
-      jar,
-      body: new URLSearchParams({ _csrf: csrf(stillIn.text) })
-    });
-    assert.equal(loggedOutFirst.status, 302);
+    // A new password ends the sessions that were opened with the old one.
+    const ended = await send('/posts', { accept: browserAccept, jar });
+    assert.equal(ended.status, 302);
+    assert.match(ended.location, /\/login/);
 
     const nextLogin = await send('/login?reset=1', { accept: browserAccept, jar });
     assert.equal(nextLogin.status, 200);
@@ -259,7 +264,8 @@ if (!enabled) {
       })
     });
     assert.equal(accepted.status, 302);
-    assert.equal(accepted.location, '/');
+    // Back to the page that asked for the login.
+    assert.equal(accepted.location, '/posts');
 
     const afterReset = await send('/posts', { accept: browserAccept, jar });
     assert.equal(afterReset.status, 200);
@@ -281,6 +287,90 @@ if (!enabled) {
         await db('DELETE FROM password_resets WHERE user_id = ?', [userId]);
         await db('DELETE FROM users WHERE id = ?', [userId]);
       }
+    }
+  });
+
+  const signIn = async (email, password) => {
+    const jar = new Jar();
+    const page = await send('/login', { accept: browserAccept, jar });
+    const result = await send('/auth/login', {
+      method: 'POST',
+      accept: browserAccept,
+      jar,
+      body: new URLSearchParams({ _csrf: csrf(page.text), email, password })
+    });
+    assert.equal(result.location, '/');
+    return jar;
+  };
+
+  test('an admin can change roles, but not their own', async () => {
+    const stamp = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const password = 'Abcdef1!';
+    const admin = { name: 'Role Admin', email: `admin-${stamp}@example.com`, password, role: 'admin', permissions: ADMIN_PERMISSIONS };
+    const member = { name: 'Role Member', email: `member-${stamp}@example.com`, password };
+    const ids = [];
+
+    try {
+      ids.push(await User.createUser(admin), await User.createUser(member));
+      const [adminId, memberId] = ids;
+      const adminJar = await signIn(admin.email, password);
+      const memberJar = await signIn(member.email, password);
+      const setRole = async (jar, id, role) => send(`/users/${id}/role`, {
+        method: 'POST',
+        accept: browserAccept,
+        jar,
+        body: new URLSearchParams({ _csrf: csrf((await send('/', { accept: browserAccept, jar })).text), role })
+      });
+
+      assert.equal((await send('/users', { accept: browserAccept, jar: memberJar })).status, 403);
+      assert.equal((await setRole(memberJar, memberId, 'admin')).status, 403);
+
+      assert.equal((await setRole(adminJar, memberId, 'admin')).location, '/users');
+      const list = await send('/users', { accept: browserAccept, jar: adminJar });
+      assert.match(list.text, /Role updated/);
+      assert.match(list.text, new RegExp(`action="/users/${memberId}/role"`));
+      assert.doesNotMatch(list.text, new RegExp(`action="/users/${adminId}/role"`));
+      // The new role applies to a session that is already open.
+      assert.equal((await send('/users', { accept: browserAccept, jar: memberJar })).status, 200);
+
+      await setRole(adminJar, adminId, 'user');
+      assert.equal((await User.findUserById(adminId)).role, 'admin');
+      await setRole(adminJar, memberId, 'owner');
+      assert.equal((await User.findUserById(memberId)).role, 'admin');
+
+      await setRole(adminJar, memberId, 'user');
+      assert.equal((await send('/users', { accept: browserAccept, jar: memberJar })).status, 403);
+    } finally {
+      for (const id of ids) {
+        await db('DELETE FROM users WHERE id = ?', [id]);
+      }
+    }
+  });
+
+  test('the cached post list follows every change', async () => {
+    const userId = await User.createUser({ name: 'Cache', email: `cache-${Date.now()}@example.com`, password: 'Abcdef1!' });
+    let postId;
+    const titles = async () => (await Post.getAllPosts({ limit: 100 })).map((post) => post.title);
+    try {
+      const before = await Post.getPostCount();
+      postId = await Post.createPost({ user_id: userId, title: 'First title', content: 'Some content' });
+      assert.equal(await Post.getPostCount(), before + 1);
+      assert.ok((await titles()).includes('First title'));
+
+      // Written behind the cache's back, so the old answer proves that it came from the cache.
+      await db('UPDATE posts SET title = ? WHERE id = ?', ['Hidden title', postId]);
+      assert.ok((await titles()).includes('First title'));
+
+      await Post.updatePost(postId, { title: 'Second title', content: 'Some content' });
+      assert.ok((await titles()).includes('Second title'));
+      await Post.deletePost(postId);
+      postId = null;
+      assert.equal(await Post.getPostCount(), before);
+    } finally {
+      if (postId) {
+        await db('DELETE FROM posts WHERE id = ?', [postId]);
+      }
+      await db('DELETE FROM users WHERE id = ?', [userId]);
     }
   });
 }

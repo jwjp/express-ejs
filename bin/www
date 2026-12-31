@@ -7,6 +7,8 @@
 import app from '#app';
 import http from 'http';
 import { logger } from '#utils/logger'
+import { closePool } from '#utils/db';
+import { closeRedis } from '#utils/redis';
 
 /**
  * Get port from environment and store in Express.
@@ -28,6 +30,26 @@ const server = http.createServer(app);
 server.listen(port);
 server.on('error', onError);
 server.on('listening', onListening);
+
+/**
+ * Finish open requests, then close MySQL and Redis. PM2 sends SIGINT on reload.
+ */
+
+let stopping = false;
+async function shutdown(signal) {
+  if (stopping) {
+    return;
+  }
+  stopping = true;
+  logger.info(`${signal} received, shutting down`);
+  // Do not wait forever for a request that hangs. PM2 kills the process after 5 seconds.
+  setTimeout(() => process.exit(1), 4000).unref();
+  await new Promise((resolve) => server.close(resolve));
+  await Promise.allSettled([closePool(), closeRedis()]);
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 /**
  * Normalize a port into a number, string, or false.

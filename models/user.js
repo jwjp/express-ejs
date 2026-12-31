@@ -2,8 +2,19 @@
 
 import { db, transaction } from '#utils/db';
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 
 // Table definition: sql/schema.sql
+
+const SALT_ROUNDS = 10;
+
+const ADMIN_PERMISSIONS = ['read:users', 'create:posts', 'update:posts', 'delete:posts'];
+
+// Compared when an email is unknown, so the answer takes as long as for a known one.
+const unknownUserHash = bcrypt.hash(crypto.randomBytes(16).toString('hex'), SALT_ROUNDS);
+
+// Changes with the password, which ends every session that was opened with the old one.
+const sessionStamp = (passwordHash) => crypto.createHash('sha256').update(`session:${passwordHash}`).digest('hex').slice(0, 32);
 
 /**
  * User model class
@@ -23,6 +34,40 @@ class User {
 
     const users = await db(sql, [id]);
     return users.length > 0 ? users[0] : null;
+  }
+
+  /**
+   * What a session stores about its user
+   * @param {number} id - User ID
+   * @returns {Promise<{id: number, stamp: string}>}
+   */
+  static async sessionFor(id) {
+    const [row] = await db('SELECT password FROM users WHERE id = ?', [id]);
+    if (!row) {
+      throw new Error('User not found');
+    }
+    return { id, stamp: sessionStamp(row.password) };
+  }
+
+  /**
+   * Find the user of a session
+   * @param {{id: number, stamp: string}} saved - Value from sessionFor()
+   * @returns {Promise<Object|null>} User object, or null if the user is gone or the password has changed
+   */
+  static async findUserBySession(saved) {
+    if (!saved?.id || !saved.stamp) {
+      return null;
+    }
+    const [row] = await db(`
+        SELECT id, name, email, password, role, permissions, profile_image, last_login_at, created_at, updated_at
+        FROM users
+        WHERE id = ?
+    `, [saved.id]);
+    if (!row || sessionStamp(row.password) !== saved.stamp) {
+      return null;
+    }
+    const { password: _, ...user } = row;
+    return user;
   }
 
   /**
@@ -84,8 +129,7 @@ class User {
     const { name, email, password, role = 'user', permissions = null, profile_image = null } = userData;
 
     // Hash password
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
     const sql = `
         INSERT INTO users (name, email, password, role, permissions, profile_image, created_at, updated_at)
@@ -117,11 +161,27 @@ class User {
   /**
    * Verify password
    * @param {string} plainPassword - Plain text password
-   * @param {string} hashedPassword - Hashed password
+   * @param {string} [hashedPassword] - Hashed password, or nothing for an unknown user
    * @returns {Promise<boolean>} True if password is valid, false otherwise
    */
   static async verifyPassword(plainPassword, hashedPassword) {
-    return await bcrypt.compare(plainPassword, hashedPassword);
+    const matches = await bcrypt.compare(plainPassword, hashedPassword ?? await unknownUserHash);
+    return matches && hashedPassword !== undefined;
+  }
+
+  /**
+   * Change a user's role. An admin gets every permission, a user none.
+   * @param {number} userId - User ID
+   * @param {string} role - 'admin' or 'user'
+   * @returns {Promise<boolean>} False if the user does not exist
+   */
+  static async setRole(userId, role) {
+    const permissions = role === 'admin' ? JSON.stringify(ADMIN_PERMISSIONS) : null;
+    const result = await db(
+      'UPDATE users SET role = ?, permissions = ?, updated_at = NOW() WHERE id = ?',
+      [role, permissions, userId]
+    );
+    return result.affectedRows > 0;
   }
 
   /**
@@ -161,4 +221,5 @@ class User {
   }
 }
 
+export { ADMIN_PERMISSIONS };
 export default User;

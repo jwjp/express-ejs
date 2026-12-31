@@ -17,8 +17,18 @@ jobs:
       - run: npm test
 
   mysql:
+    name: mysql (${{ matrix.store }} sessions)
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { store: mysql, cache: memory }
+          - { store: redis, cache: redis }
     services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
       mysql:
         image: mysql:8.0
         env:
@@ -46,5 +56,6 @@ jobs:
           DB_USER: root
           DB_PASSWORD: express_ejs_test
           DB_DATABASE: express_ejs
-          SESSION_STORE: mysql
+          SESSION_STORE: ${{ matrix.store }}
+          CACHE_STORE: ${{ matrix.cache }}
           SESSION_SECRET: ci-session-secret

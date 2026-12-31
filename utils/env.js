@@ -25,7 +25,16 @@ const requiredInProduction = (name) => {
   }
 };
 
+const SESSION_STORES = ['file', 'mysql', 'redis'];
+
+// Sessions, and with them the login limits, are shared between cluster workers.
+const sharesSessions = () => ['mysql', 'redis'].includes(process.env.SESSION_STORE);
+
 const validateCoreEnv = () => {
+  if (process.env.SESSION_STORE && !SESSION_STORES.includes(process.env.SESSION_STORE)) {
+    throw new Error(`Unknown SESSION_STORE: ${process.env.SESSION_STORE}. Use ${SESSION_STORES.join(', ')}.`);
+  }
+
   requiredInProduction('SESSION_SECRET');
   requiredInProduction('DB_HOST');
   requiredInProduction('DB_USER');
@@ -35,8 +44,8 @@ const validateCoreEnv = () => {
     logger.warn('SESSION_SECRET is not set. Using an insecure development-only fallback.');
   }
 
-  if (process.env.NODE_ENV === 'production' && process.env.SESSION_STORE !== 'mysql') {
-    logger.warn('Production is using the file session store. Set SESSION_STORE=mysql so cluster workers share sessions.');
+  if (process.env.NODE_ENV === 'production' && !sharesSessions()) {
+    logger.warn('Production is using the file session store. Set SESSION_STORE=mysql or redis so cluster workers share sessions.');
   }
 };
 
@@ -63,6 +72,7 @@ export {
   registrationAllowed,
   registrationOpen,
   requiredInProduction,
+  sharesSessions,
   toBoolean,
   validateCoreEnv
 };
