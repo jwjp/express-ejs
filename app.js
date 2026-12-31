@@ -17,7 +17,7 @@ import compression from 'compression';
 import throttler from '#utils/throttler';
 import { csrfProtection } from '#utils/csrf';
 import { wantsJson } from '#utils/negotiate';
-import { getSessionSecret, parseList, toBoolean, validateCoreEnv } from '#utils/env';
+import { getSessionSecret, parseList, sharesSessions, toBoolean, validateCoreEnv } from '#utils/env';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -26,7 +26,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 validateCoreEnv();
 
-if (process.env.SESSION_STORE === 'mysql') {
+if (sharesSessions()) {
   await ensureSchema();
 }
 
@@ -46,6 +46,11 @@ app.use((req, res, next) => {
 if (toBoolean(process.env.TRUST_PROXY, isProduction)) {
   app.set('trust proxy', 1);
 }
+
+// Health check for load balancers. It comes first so it opens no session and is never throttled.
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { status: 'ok' } });
+});
 
 // 1. Compression
 app.use(compression());
@@ -126,8 +131,6 @@ app.use(express.static(path.join(import.meta.dirname, 'public'), { extensions: [
 
 // 11. Router
 await routerLoader(path.join(import.meta.dirname, 'routes'))(app);
-
-// TODO: Add a cache and an ORM when the query surface needs them.
 
 // 12. 404 Error
 app.use((req, res, next) => {

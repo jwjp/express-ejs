@@ -18,19 +18,26 @@ A robust Express.js 5 + EJS 3 boilerplate with secure defaults, structured middl
 - Helmet security headers
 - CORS enabled
 - Rate limiting + Slowdown (express-rate-limit, express-slow-down)
-- Session management via express-session. The default store is session-file-store. `SESSION_STORE=mysql` shares sessions and login limits across PM2 workers
+- Session management via express-session. The default store is session-file-store. `SESSION_STORE=mysql` or `redis` shares sessions and login limits across PM2 workers
 - Session CSRF token on every unsafe request (`_csrf` field or `x-csrf-token` header)
 - Cookie `Secure` follows the request protocol. Set `TRUST_PROXY=true` behind a TLS proxy
 - Compression (gzip)
 
 ### Authentication & Access Control
-- Passport.js (Local strategy) with login-attempt throttling. The MySQL session store locks that counter across workers
+- Passport.js (Local strategy) with login-attempt throttling. With a shared session store, workers count together in MySQL
 - Login, register, logout, and password-reset pages
 - HTML pages for posts and users. JSON clients keep the existing API
 - `ALLOW_REGISTRATION=false` closes public signup. A logged-in admin can still register someone, and `npm run seed:admin` creates the first admin
 - Password reset emails go out through SMTP. Without `SMTP_HOST`, development logs the link and production does not return it
+- A new password signs the account out everywhere
+- Admins change roles on the Users page (`POST /users/:id/role`), except their own. An admin gets every permission and a user none, and open sessions follow at once
 - Gatekeeper middleware restricts non-public routes unless the request is authenticated
 - `AUTH_BYPASS=true` skips that check on a trusted machine. Production ignores the flag
+
+### Cache & Operations
+- Optional cache for the post list in memory or Redis (`CACHE_STORE`), cleared by every change to a post
+- `GET /health` for load balancers. It needs no login, opens no session, and is never throttled
+- On SIGTERM or SIGINT the server finishes open requests, then closes MySQL and Redis
 
 ### Advanced Logging
 - Winston with daily rotation (winston-daily-rotate-file)
@@ -58,6 +65,7 @@ express-ejs/
 ├── sessions/                  # Session storage (FileStore)
 ├── utils/                     # Reusable utilities
 │   ├── authorizer.js          # Role/permission guards
+│   ├── cache.js               # Cache in memory or Redis
 │   ├── csrf.js                # Session CSRF token
 │   ├── db.js                  # MySQL pool + transaction helpers
 │   ├── env.js                 # Environment parsing and production checks
@@ -66,8 +74,9 @@ express-ejs/
 │   ├── loginAttempts.js       # Shared login-attempt counter
 │   ├── mail.js                # Password-reset delivery
 │   ├── negotiate.js           # HTML vs JSON content negotiation
+│   ├── redis.js               # Shared Redis connection
 │   ├── schema.js              # Applies sql/schema.sql
-│   ├── sessionStore.js        # File or MySQL session store
+│   ├── sessionStore.js        # File, MySQL, or Redis session store
 │   ├── throttler.js           # Rate/slow-down combinator
 │   ├── uploader.js            # Multer local storage
 │   └── validator.js           # express-validator integration
@@ -85,6 +94,7 @@ express-ejs/
 - Node.js >= 20.11 (the app uses `import.meta.dirname`)
 - npm >= 9.x
 - PM2 (optional) for process management
+- Redis (optional) for sessions or the cache
 
 ## Installation
 ```shell
@@ -130,6 +140,7 @@ STORAGE_TYPE=local
 
 SESSION_SECRET=your_session_secret
 SESSION_STORE=file
+REDIS_URL=redis://127.0.0.1:6379
 TRUST_PROXY=false
 AUTH_BYPASS=false
 ALLOW_REGISTRATION=true
@@ -146,13 +157,16 @@ DB_USER=root
 DB_PASSWORD=your_password
 DB_DATABASE=your_database
 QUERY_LOG_ENABLED=false
+
+CACHE_STORE=none
+CACHE_TTL_SECONDS=30
 ```
 
-Apply `sql/schema.sql` before using users, posts, password reset, or `SESSION_STORE=mysql`. That store and `npm run seed:admin` apply the file on startup. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
+Apply `sql/schema.sql` before using users, posts, password reset, or a shared session store. `SESSION_STORE=mysql`, `SESSION_STORE=redis`, and `npm run seed:admin` apply the file on startup. `posts.user_id` is `BIGINT UNSIGNED` and references `users.id`.
 
 The production PM2 app sets `SESSION_STORE=mysql`, `ALLOW_REGISTRATION=false`, and `TRUST_PROXY=true`. Terminate TLS in nginx with `deploy/nginx.conf` and proxy to `127.0.0.1:3009`. Create the first admin with `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin`. The password follows the register rule: at least 8 characters, with a letter, a number, and one of `@$!%*#?&`.
 
-Set `SMTP_HOST` (and `APP_BASE_URL` when the public origin differs from the request host) before relying on password reset in production. GitHub Actions runs `npm test` on Ubuntu with Node 22, and a second job runs `npm run test:mysql` against MySQL 8.
+Set `SMTP_HOST` (and `APP_BASE_URL` when the public origin differs from the request host) before relying on password reset in production. GitHub Actions runs `npm test` on Ubuntu with Node 22, and a second job runs `npm run test:mysql` against MySQL 8, once with MySQL sessions and once with Redis sessions and cache.
 
 ## File Upload Usage
 utils/uploader.js exports a default uploader object with presets (profile, product, sample, default). Each preset provides .single(field) and .array(field, maxCount) that return arrays of middleware (multer + storage writer).
@@ -191,11 +205,11 @@ Notes:
 - `STORAGE_TYPE` other than `local` responds with 501.
 
 ## Middleware Pipeline (app.js)
-Order of middleware (simplified):
+`GET /health` answers before everything else. Then, simplified:
 1. compression
 2. helmet, cors
 3. parsers (json, urlencoded, cookies)
-4. session (file store, or MySQL when `SESSION_STORE=mysql`)
+4. session (file, MySQL, or Redis)
 5. passport initialization + session
 6. gatekeeper (protect routes in production)
 7. accessLogger (morgan → winston)
@@ -213,37 +227,11 @@ Browsers receive HTML. Clients that send `Accept: application/json` (or no HTML 
 - Access logs via morgan, application/error logs via winston
 - Cluster-aware prefixes (master/worker) in log lines
 
+## Coming from express-mvc
+[express-mvc](https://github.com/jwjp/express-mvc) was merged into this project. Redis sessions, the cache, `/health`, role management, and signing out everywhere after a password reset came from there. The databases are not compatible: express-mvc has usernames and scrypt hashes, this project has email addresses and bcrypt hashes.
+
 ## Contributing
 Contributions are always welcome! Feel free to submit a Pull Request.
 
 ## License
 This project is licensed under The Unlicense (see LICENSE).
-
-## Dependencies
-The main runtime dependencies (from package.json):
-```json
-{
-  "bcrypt": "^6.0.0",
-  "compression": "^1.8.0",
-  "cookie-parser": "~1.4.4",
-  "cors": "^2.8.5",
-  "dotenv": "^16.5.0",
-  "ejs": "3.1.10",
-  "express": "5.1.0",
-  "express-rate-limit": "^7.5.0",
-  "express-session": "^1.19.0",
-  "express-slow-down": "^2.1.0",
-  "express-validator": "^7.3.2",
-  "helmet": "^8.1.0",
-  "http-errors": "~1.6.3",
-  "morgan": "^1.12.0",
-  "multer": "^2.3.0",
-  "mysql2": "^3.27.0",
-  "nodemailer": "^11.1.0",
-  "passport": "^0.7.0",
-  "passport-local": "^1.0.0",
-  "session-file-store": "^1.5.0",
-  "winston": "^3.17.0",
-  "winston-daily-rotate-file": "^5.0.0"
-}
-```

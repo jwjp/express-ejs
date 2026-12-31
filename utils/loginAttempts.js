@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { db, transaction } from '#utils/db';
+import { sharesSessions } from '#utils/env';
 
 const storageKey = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
 
@@ -98,7 +99,7 @@ let sharedTracker = null;
 
 const getLoginTracker = () => {
   if (!sharedTracker) {
-    sharedTracker = process.env.SESSION_STORE === 'mysql'
+    sharedTracker = sharesSessions()
       ? createMysqlTracker()
       : createTracker(createMemoryStore());
   }

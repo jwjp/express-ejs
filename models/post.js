@@ -1,6 +1,7 @@
 // models/post.js
 
 import { db, transaction } from '#utils/db';
+import { cache } from '#utils/cache';
 
 // Table definition: sql/schema.sql
 
@@ -41,7 +42,7 @@ class Post {
         LIMIT ? OFFSET ?
     `;
 
-    return await db(sql, [String(limit), String(offset)]);
+    return await cache().remember('posts', `list:${limit}:${offset}`, () => db(sql, [String(limit), String(offset)]));
   }
 
   /**
@@ -70,9 +71,10 @@ class Post {
    * @returns {Promise<number>} Total number of posts
    */
   static async getPostCount() {
-    const sql = `SELECT COUNT(*) as total FROM posts`;
-    const [result] = await db(sql);
-    return result.total;
+    return await cache().remember('posts', 'count', async () => {
+      const [result] = await db('SELECT COUNT(*) as total FROM posts');
+      return result.total;
+    });
   }
 
   /**
@@ -97,7 +99,7 @@ class Post {
   static async createPost(postData) {
     const { user_id, title, content } = postData;
 
-    return await transaction(async (conn) => {
+    const outcome = await transaction(async (conn) => {
       // First check if user exists
       const [userResult] = await conn.execute(
         'SELECT id FROM users WHERE id = ?',
@@ -116,6 +118,8 @@ class Post {
 
       return result.insertId;
     });
+    await cache().forget('posts');
+    return outcome;
   }
 
   /**
@@ -129,7 +133,7 @@ class Post {
   static async updatePost(postId, postData) {
     const { title, content } = postData;
 
-    return await transaction(async (conn) => {
+    const outcome = await transaction(async (conn) => {
       // First check if post exists
       const [postResult] = await conn.execute(
         'SELECT id, user_id FROM posts WHERE id = ?',
@@ -157,6 +161,8 @@ class Post {
 
       return updatedPost[0];
     });
+    await cache().forget('posts');
+    return outcome;
   }
 
   /**
@@ -165,7 +171,7 @@ class Post {
    * @returns {Promise<boolean>} True if post was deleted, false otherwise
    */
   static async deletePost(postId) {
-    return await transaction(async (conn) => {
+    const outcome = await transaction(async (conn) => {
       // First check if post exists
       const [postResult] = await conn.execute(
         'SELECT id FROM posts WHERE id = ?',
@@ -184,6 +190,8 @@ class Post {
 
       return result.affectedRows > 0;
     });
+    await cache().forget('posts');
+    return outcome;
   }
 }
 

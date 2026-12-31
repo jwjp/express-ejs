@@ -110,6 +110,13 @@ test('home and login pages render for browsers', async () => {
   assert.doesNotMatch(cookie, /Secure/i);
 });
 
+test('the health check needs no login and opens no session', async () => {
+  const health = await send('/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.data.status, 'ok');
+  assert.equal(health.headers.get('set-cookie'), null);
+});
+
 test('static assets stay public', async () => {
   const css = await send('/stylesheets/style.css');
   assert.equal(css.status, 200);

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import User from '#models/user';
+import User, { ADMIN_PERMISSIONS } from '#models/user';
 import { closePool } from '#utils/db';
 import { ensureSchema } from '#utils/schema';
 
@@ -37,7 +37,7 @@ try {
     email,
     password,
     role: 'admin',
-    permissions: ['read:users', 'create:posts', 'update:posts', 'delete:posts']
+    permissions: ADMIN_PERMISSIONS
   });
   console.log(`Created admin user ${id}.`);
 } catch (error) {

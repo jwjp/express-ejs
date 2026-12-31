@@ -1,5 +1,9 @@
+import { RedisStore } from 'connect-redis';
 import sessionFileStore from 'session-file-store';
 import { db } from '#utils/db';
+import { redis } from '#utils/redis';
+
+const TTL_SECONDS = 12 * 60 * 60;
 
 const expiry = (sess) => {
   const raw = sess?.cookie?.expires;
@@ -10,7 +14,7 @@ const expiry = (sess) => {
   if (typeof sess?.cookie?.maxAge === 'number') {
     return Date.now() + sess.cookie.maxAge;
   }
-  return Date.now() + 12 * 60 * 60 * 1000;
+  return Date.now() + TTL_SECONDS * 1000;
 };
 
 const createMysqlSessionStore = (session, query = db) => {
@@ -57,11 +61,15 @@ const createSessionStore = (session) => {
     return createMysqlSessionStore(session);
   }
 
+  if (process.env.SESSION_STORE === 'redis') {
+    return new RedisStore({ client: redis(), prefix: 'sess:', ttl: TTL_SECONDS });
+  }
+
   const FileStore = sessionFileStore(session);
   return new FileStore({
     path: process.env.SESSION_PATH || './sessions',
     retries: 0,
-    ttl: 12 * 60 * 60
+    ttl: TTL_SECONDS
   });
 };
 
